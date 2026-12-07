@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Debt_Aman_Project.Controls.StatementPdfReadyControl"
+             FlowDirection="RightToLeft">
+
+    <Grid>
+        <!-- خلفية مظللة: الضغط خارج الكنترول يُغلقه ويحذف ملف الـ PDF المؤقت -->
+        <BoxView BackgroundColor="#80000000">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnDismissTapped" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+
+        <!-- بطاقة صغيرة وأنيقة في المنتصف لإرسال كشف الحساب عبر واتساب -->
+        <Grid Padding="24"
+              InputTransparent="True"
+              CascadeInputTransparent="False">
+            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 22"
+                    MaximumWidthRequest="340"
+                    HorizontalOptions="Fill"
+                    VerticalOptions="Center"
+                    Padding="20">
+                <Border.Shadow>
+                    <Shadow Brush="#001D37" Offset="0,8" Radius="22" Opacity="0.22" />
+                </Border.Shadow>
+
+                <VerticalStackLayout Spacing="14">
+
+                    <!-- أيقونة وعنوان -->
+                    <VerticalStackLayout Spacing="6" HorizontalOptions="Center">
+                        <Border WidthRequest="52"
+                                HeightRequest="52"
+                                StrokeShape="RoundRectangle 16"
+                                StrokeThickness="0"
+                                BackgroundColor="{StaticResource SuccessGreenContainer}"
+                                HorizontalOptions="Center">
+                            <Path x:Name="CheckIconPath"
+                                  WidthRequest="24"
+                                  HeightRequest="24"
+                                  Fill="{StaticResource SuccessGreenOnContainer}"
+                                  Aspect="Uniform"
+                                  HorizontalOptions="Center"
+                                  VerticalOptions="Center" />
+                        </Border>
+
+                        <Label Text="كشف الحساب جاهز"
+                               FontFamily="CairoBold"
+                               FontSize="16"
+                               TextColor="{StaticResource LightPrimary}"
+                               HorizontalTextAlignment="Center" />
+
+                        <Label x:Name="CustomerNameLabel"
+                               Text=""
+                               FontFamily="CairoSemiBold"
+                               FontSize="12.5"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+
+                    <!-- زر إرسال كشف الحساب عبر واتساب -->
+                    <Border BackgroundColor="{StaticResource SuccessGreen}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 14"
+                            HeightRequest="48">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnShareWhatsAppTapped" />
+                        </Border.GestureRecognizers>
+                        <HorizontalStackLayout Spacing="8"
+                                               HorizontalOptions="Center"
+                                               VerticalOptions="Center">
+                            <Path x:Name="WhatsAppIconPath"
+                                  WidthRequest="19"
+                                  HeightRequest="19"
+                                  Fill="White"
+                                  Aspect="Uniform"
+                                  VerticalOptions="Center" />
+                            <Label Text="إرسال كشف حساب واتساب"
+                                   FontFamily="CairoBold"
+                                   FontSize="13.5"
+                                   TextColor="White"
+                                   VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Border>
+
+                    <!-- زر إعادة فتح ملف PDF -->
+                    <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 12"
+                            HeightRequest="42">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnViewPdfTapped" />
+                        </Border.GestureRecognizers>
+                        <HorizontalStackLayout Spacing="6"
+                                               HorizontalOptions="Center"
+                                               VerticalOptions="Center">
+                            <Path x:Name="PdfIconPath"
+                                  WidthRequest="16"
+                                  HeightRequest="16"
+                                  Fill="{StaticResource LightPrimary}"
+                                  Aspect="Uniform"
+                                  VerticalOptions="Center" />
+                            <Label Text="عرض ملف PDF"
+                                   FontFamily="CairoSemiBold"
+                                   FontSize="12.5"
+                                   TextColor="{StaticResource LightPrimary}"
+                                   VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Border>
+
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+    </Grid>
+</ContentView>

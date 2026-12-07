@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Debt_Aman_Project.Controls.PageHeaderControl"
+             FlowDirection="RightToLeft">
+
+    <!-- ترويسة الصفحة القابلة لإعادة الاستخدام في أكثر من شاشة -->
+    <Border BackgroundColor="{StaticResource LightSurface}"
+            StrokeThickness="0"
+            Padding="16,14">
+        <Border.Shadow>
+            <Shadow Brush="#C3C6CE" Offset="0,1" Radius="0" Opacity="0.8" />
+        </Border.Shadow>
+
+        <HorizontalStackLayout Spacing="12" VerticalOptions="Center">
+            <!-- مربع شعار التطبيق -->
+            <Border WidthRequest="38"
+                    HeightRequest="38"
+                    StrokeShape="RoundRectangle 10"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    BackgroundColor="{StaticResource BrandNavy}">
+                <Image Source="app_logo.png"
+                       Aspect="AspectFill" />
+            </Border>
+
+            <!-- عنوان الصفحة والنص الفرعي (مثل عدد العملاء المسجلين) -->
+            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                <Label x:Name="TitleLabel"
+                       FontFamily="CairoBold"
+                       FontSize="20"
+                       TextColor="{StaticResource LightPrimary}" />
+                <Label x:Name="SubtitleLabel"
+                       FontFamily="CairoSemiBold"
+                       FontSize="12"
+                       TextColor="{StaticResource LightOnSurfaceVariant}" />
+            </VerticalStackLayout>
+        </HorizontalStackLayout>
+    </Border>
+</ContentView>

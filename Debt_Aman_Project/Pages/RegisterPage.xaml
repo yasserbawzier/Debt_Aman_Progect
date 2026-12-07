@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Debt_Aman_Project.Pages.RegisterPage"
+             FlowDirection="RightToLeft"
+             BackgroundColor="{StaticResource LightSurface}"
+             Shell.NavBarIsVisible="False">
+
+    <ScrollView HorizontalScrollBarVisibility="Never"
+                VerticalScrollBarVisibility="Never">
+        <Grid Padding="20,32"
+              VerticalOptions="Center">
+            <VerticalStackLayout MaximumWidthRequest="390"
+                                 HorizontalOptions="Fill"
+                                 VerticalOptions="Center"
+                                 Spacing="18">
+
+                <!-- 1. شعار التطبيق والعنوان الترحيبي -->
+                <VerticalStackLayout Spacing="8" HorizontalOptions="Center">
+                    <Border WidthRequest="84"
+                            HeightRequest="84"
+                            StrokeShape="RoundRectangle 22"
+                            StrokeThickness="0"
+                            BackgroundColor="{StaticResource BrandNavy}"
+                            HorizontalOptions="Center"
+                            Margin="0,0,0,6">
+                        <Border.Shadow>
+                            <Shadow Brush="#143250" Offset="0,6" Radius="14" Opacity="0.2" />
+                        </Border.Shadow>
+                        <Image Source="app_logo.png" Aspect="AspectFill" />
+                    </Border>
+
+                    <Label Text="أمان الديون"
+                           FontFamily="CairoExtraBold"
+                           FontSize="24"
+                           TextColor="{StaticResource LightPrimary}"
+                           HorizontalTextAlignment="Center" />
+
+                    <Label Text="سجّل دخولك لإدارة حسابات العملاء والفواتير"
+                           FontFamily="CairoSemiBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+
+                <!-- 2. البطاقة البيضاء لإدخال بيانات المتجر الجديد -->
+                <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                        Stroke="{StaticResource LightOutlineVariant}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 22"
+                        Padding="20,22">
+                    <VerticalStackLayout Spacing="15">
+
+                        <!-- حقل اسم المتجر -->
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="اسم المتجر"
+                                   FontFamily="CairoBold"
+                                   FontSize="12"
+                                   TextColor="{StaticResource LightPrimary}" />
+                            <Border BackgroundColor="#F3F4F6"
+                                    Stroke="#E2E5EC"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    HeightRequest="48"
+                                    Padding="12,0">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                    <Path x:Name="StoreIconPath"
+                                          Grid.Column="0"
+                                          WidthRequest="18"
+                                          HeightRequest="18"
+                                          Fill="{StaticResource LightOnSurfaceVariant}"
+                                          Aspect="Uniform"
+                                          VerticalOptions="Center" />
+                                    <Entry x:Name="StoreNameEntry"
+                                           Grid.Column="1"
+                                           Placeholder="أدخل اسم المتجر"
+                                           FontFamily="CairoSemiBold"
+                                           FontSize="13"
+                                           TextColor="{StaticResource LightOnSurface}"
+                                           PlaceholderColor="{StaticResource LightOutline}"
+                                           ReturnType="Next"
+                                           Completed="OnStoreNameCompleted"
+                                           VerticalOptions="Center" />
+                                </Grid>
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <!-- حقل رقم المتجر -->
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="رقم المتجر"
+                                   FontFamily="CairoBold"
+                                   FontSize="12"
+                                   TextColor="{StaticResource LightPrimary}" />
+                            <Border BackgroundColor="#F3F4F6"
+                                    Stroke="#E2E5EC"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    HeightRequest="48"
+                                    Padding="12,0">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                    <Path x:Name="PhoneIconPath"
+                                          Grid.Column="0"
+                                          WidthRequest="18"
+                                          HeightRequest="18"
+                                          Fill="{StaticResource LightOnSurfaceVariant}"
+                                          Aspect="Uniform"
+                                          VerticalOptions="Center" />
+                                    <Entry x:Name="StorePhoneEntry"
+                                           Grid.Column="1"
+                                           Placeholder="771234567"
+                                           Keyboard="Telephone"
+                                           FontFamily="CairoSemiBold"
+                                           FontSize="13"
+                                           TextColor="{StaticResource LightOnSurface}"
+                                           PlaceholderColor="{StaticResource LightOutline}"
+                                           ReturnType="Next"
+                                           TextChanged="OnStorePhoneTextChanged"
+                                           Completed="OnStorePhoneCompleted"
+                                           VerticalOptions="Center" />
+                                </Grid>
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <!-- حقل كلمة المرور مع زر إظهار/إخفاء -->
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="كلمة المرور"
+                                   FontFamily="CairoBold"
+                                   FontSize="12"
+                                   TextColor="{StaticResource LightPrimary}" />
+                            <Border BackgroundColor="#F3F4F6"
+                                    Stroke="#E2E5EC"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    HeightRequest="48"
+                                    Padding="12,0">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                    <Path x:Name="LockIconPath"
+                                          Grid.Column="0"
+                                          WidthRequest="18"
+                                          HeightRequest="18"
+                                          Fill="{StaticResource LightOnSurfaceVariant}"
+                                          Aspect="Uniform"
+                                          VerticalOptions="Center" />
+                                    <Entry x:Name="PasswordEntry"
+                                           Grid.Column="1"
+                                           IsPassword="True"
+                                           Placeholder="أدخل كلمة المرور"
+                                           FontFamily="CairoSemiBold"
+                                           FontSize="13"
+                                           TextColor="{StaticResource LightOnSurface}"
+                                           PlaceholderColor="{StaticResource LightOutline}"
+                                           ReturnType="Done"
+                                           Completed="OnPasswordCompleted"
+                                           VerticalOptions="Center" />
+                                    <Grid Grid.Column="2"
+                                          WidthRequest="32"
+                                          HeightRequest="32"
+                                          BackgroundColor="Transparent"
+                                          VerticalOptions="Center">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnTogglePasswordVisibilityTapped" />
+                                        </Grid.GestureRecognizers>
+                                        <Path x:Name="EyeIconPath"
+                                              WidthRequest="18"
+                                              HeightRequest="18"
+                                              Fill="{StaticResource LightOutline}"
+                                              Aspect="Uniform"
+                                              HorizontalOptions="Center"
+                                              VerticalOptions="Center" />
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <!-- زر تسجيل الحساب الجديد والدخول -->
+                        <Border x:Name="RegisterButton"
+                                BackgroundColor="{StaticResource LightPrimary}"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 14"
+                                HeightRequest="50"
+                                Margin="0,4,0,0">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnRegisterTapped" />
+                            </Border.GestureRecognizers>
+                            <HorizontalStackLayout Spacing="8"
+                                                   HorizontalOptions="Center"
+                                                   VerticalOptions="Center">
+                                <Path x:Name="LoginButtonIconPath"
+                                      WidthRequest="18"
+                                      HeightRequest="18"
+                                      Fill="White"
+                                      Aspect="Uniform"
+                                      VerticalOptions="Center" />
+                                <Label Text="تسجيل الدخول"
+                                       FontFamily="CairoBold"
+                                       FontSize="14"
+                                       TextColor="White"
+                                       VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </Border>
+
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- 3. رابط التحويل إلى شاشة تسجيل الدخول بحساب موجود -->
+                <HorizontalStackLayout Spacing="5"
+                                       HorizontalOptions="Center"
+                                       Padding="8,4">
+                    <HorizontalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnGoToExistingAccountTapped" />
+                    </HorizontalStackLayout.GestureRecognizers>
+                    <Label Text="لديك حساب حالي؟"
+                           FontFamily="CairoSemiBold"
+                           FontSize="12.5"
+                           TextColor="{StaticResource LightOnSurfaceVariant}" />
+                    <Label Text="تسجيل الدخول بحساب موجود"
+                           FontFamily="CairoBold"
+                           FontSize="12.5"
+                           TextColor="{StaticResource BrandTeal}" />
+                </HorizontalStackLayout>
+
+            </VerticalStackLayout>
+        </Grid>
+    </ScrollView>
+</ContentPage>

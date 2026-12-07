@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell
+    x:Class="Debt_Aman_Project.AppShell"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:pages="clr-namespace:Debt_Aman_Project.Pages"
+    FlyoutBehavior="Disabled"
+    Shell.TabBarIsVisible="False"
+    Title="أمان الديون">
+
+    <!-- شاشة البداية وقفل الأمان: تسجيل الدخول لحساب متجر حالي (أو التحويل للتسجيل إذا كانت القاعدة فارغة) -->
+    <ShellContent
+        Title="تسجيل الدخول"
+        ContentTemplate="{DataTemplate pages:LoginPage}"
+        Route="LoginPage" />
+
+    <!-- شاشة تسجيل حساب متجر جديد -->
+    <ShellContent
+        Title="حساب جديد"
+        ContentTemplate="{DataTemplate pages:RegisterPage}"
+        Route="RegisterPage" />
+
+    <!-- الشاشة الرئيسية بعد الدخول: شاشة العملاء -->
+    <ShellContent
+        Title="العملاء"
+        ContentTemplate="{DataTemplate pages:ClientsPage}"
+        Route="ClientsPage" />
+
+    <!-- شاشة الحركات الموحّدة (الفواتير وسندات القبض) -->
+    <ShellContent
+        Title="الحركات"
+        ContentTemplate="{DataTemplate pages:TransactionsPage}"
+        Route="TransactionsPage" />
+
+    <!-- شاشة الإعدادات وملف المتجر وقوالب الرسائل -->
+    <ShellContent
+        Title="الإعدادات"
+        ContentTemplate="{DataTemplate pages:SettingsPage}"
+        Route="SettingsPage" />
+
+</Shell>

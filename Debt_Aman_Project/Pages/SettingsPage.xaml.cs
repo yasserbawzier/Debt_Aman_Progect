@@ -1,0 +1,541 @@
+using Debt_Aman_Project.Controls;
+using Debt_Aman_Project.Helpers;
+using DebtAman.Data.Models;
+using DebtAman.Logic.Models;
+using DebtAman.Logic.Services;
+using Microsoft.Maui.Controls.Shapes;
+
+namespace Debt_Aman_Project.Pages;
+
+/// <summary>
+/// شاشة الإعدادات؛ تعرض ملف المتجر، تغيير الرمز السري، النسخ الاحتياطي المحلي،
+/// قوالب الرسائل المرسلة مع متغيرات قابلة للضغط، ومعلومات التطبيق.
+/// </summary>
+public partial class SettingsPage : ContentPage
+{
+    private const string PageTitle = "الإعدادات";
+    private const string PageSubtitle = "ملف المتجر وإدارة البيانات";
+
+    // رقم واتساب الدعم الفني والمبرمج بالصيغة الدولية (اليمن 967).
+    private const string DeveloperWhatsAppPhone = "967736664065";
+
+    private enum TemplateKind { Receipt, Invoice, Customer }
+
+    private readonly StoreService _storeService;
+    private readonly CloudSyncService _cloudSyncService;
+    private readonly AppStartupService _appStartupService;
+    private TemplateKind _activeTemplate = TemplateKind.Receipt;
+    private bool _isCloudSyncing;
+    private bool _isRefreshingSubscription;
+
+    public SettingsPage(
+        StoreService storeService,
+        CloudSyncService cloudSyncService,
+        AppStartupService appStartupService)
+    {
+        InitializeComponent();
+
+        _storeService = storeService;
+        _cloudSyncService = cloudSyncService;
+        _appStartupService = appStartupService;
+
+        InitializeStaticVisuals();
+        SelectTemplateTab(TemplateKind.Receipt);
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        await LoadStoreInfoAsync();
+    }
+
+    /// <summary>
+    /// يجلب بيانات المتجر المسجل ويعرض اسمه ورقمه وآخر تاريخ نسخة احتياطية وإصدار التطبيق.
+    /// </summary>
+    private async Task LoadStoreInfoAsync()
+    {
+        try
+        {
+            await _appStartupService.InitializeAppAsync();
+            Store? store = await _storeService.GetStoreAsync();
+            if (store is not null)
+            {
+                StoreNameLabel.Text = store.StoreName;
+                StoreCodeLabel.Text = string.IsNullOrWhiteSpace(store.StorePhone) ? "#ST-1001" : store.StorePhone;
+            }
+
+            VersionLabel.Text = $"v{AppInfo.Current.VersionString}";
+            LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
+            await LoadSubscriptionInfoAsync();
+        }
+        catch (Exception)
+        {
+            // نبقي القيم الافتراضية المعروضة إذا تعذّرت القراءة.
+            VersionLabel.Text = "v1.0";
+        }
+    }
+
+    /// <summary>
+    /// يجلب بيانات الاشتراك الحالية من قاعدة البيانات المحلية ويعرضها في بطاقة الاشتراك.
+    /// </summary>
+    private async Task LoadSubscriptionInfoAsync()
+    {
+        SubscriptionSummary? summary = await _cloudSyncService.GetCurrentSubscriptionSummaryAsync();
+        ApplySubscriptionSummaryToUi(summary);
+    }
+
+    /// <summary>
+    /// يعرض ملخص الاشتراك في عناصر بطاقة الاشتراك مع تلوين شارة الحالة حسب الوضع الحالي.
+    /// </summary>
+    private void ApplySubscriptionSummaryToUi(SubscriptionSummary? summary)
+    {
+        if (summary is null)
+        {
+            SubscriptionPlanLabel.Text = "غير مسجل";
+            SubscriptionStatusLabel.Text = "غير محدد";
+            SubscriptionStartDateLabel.Text = "—";
+            SubscriptionEndDateLabel.Text = "—";
+            SubscriptionRemainingLabel.Text = "—";
+            return;
+        }
+
+        SubscriptionPlanLabel.Text = summary.PlanDisplayName;
+        SubscriptionStatusLabel.Text = summary.StatusBadgeText;
+        SubscriptionStartDateLabel.Text = summary.StartDate;
+        SubscriptionEndDateLabel.Text = summary.EndDateDisplay;
+        SubscriptionEndDateLabel.FlowDirection = summary.IsLifetime ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        SubscriptionRemainingLabel.Text = summary.RemainingDaysText;
+
+        Color badgeBg;
+        Color badgeFg;
+        Color remainingColor;
+
+        if (!summary.IsActive || summary.IsExpired || summary.IsExpiringSoon)
+        {
+            badgeBg = GetColorResource("ErrorRedContainer");
+            badgeFg = GetColorResource("ErrorRedOnContainer");
+            remainingColor = GetColorResource("ErrorRed");
+        }
+        else if (summary.IsLifetime)
+        {
+            badgeBg = GetColorResource("CreditBlueContainer");
+            badgeFg = GetColorResource("CreditBlueOnContainer");
+            remainingColor = GetColorResource("CreditBlue");
+        }
+        else
+        {
+            badgeBg = GetColorResource("SuccessGreenContainer");
+            badgeFg = GetColorResource("SuccessGreenOnContainer");
+            remainingColor = GetColorResource("SuccessGreen");
+        }
+
+        SubscriptionIconBadge.BackgroundColor = badgeBg;
+        SubscriptionIconPath.Fill = badgeFg;
+        SubscriptionStatusBadge.BackgroundColor = badgeBg;
+        SubscriptionStatusLabel.TextColor = badgeFg;
+        SubscriptionRemainingLabel.TextColor = remainingColor;
+    }
+
+    /// <summary>
+    /// يزامن حالة الاشتراك مباشرة من Google Sheets عند ضغط التاجر على زر التحديث.
+    /// </summary>
+    private async void OnRefreshSubscriptionTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isRefreshingSubscription)
+        {
+            return;
+        }
+
+        _isRefreshingSubscription = true;
+        RefreshSubscriptionLabel.Text = "جاري تحديث الاشتراك...";
+
+        try
+        {
+            string deviceId = DeviceIdHelper.GetOrCreateDeviceId();
+            SubscriptionSummary? updatedSummary = await _cloudSyncService.RefreshSubscriptionNowAsync(deviceId);
+
+            // إذا رجع null فهذا يعني اكتشاف device_mismatch وتولّت App.xaml.cs إغلاق التطبيق.
+            if (updatedSummary is null)
+            {
+                return;
+            }
+
+            ApplySubscriptionSummaryToUi(updatedSummary);
+            await DisplayAlertAsync("تم التحديث", $"تم تحديث بيانات الاشتراك بنجاح ({updatedSummary.PlanDisplayName} — {updatedSummary.StatusBadgeText}).", "حسناً");
+        }
+        catch (InvalidOperationException ex)
+        {
+            await DisplayAlertAsync("تنبيه", ex.Message, "حسناً");
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("تنبيه", "تعذّر تحديث حالة الاشتراك حاليًا. يرجى المحاولة لاحقًا.", "حسناً");
+        }
+        finally
+        {
+            RefreshSubscriptionLabel.Text = "تحديث حالة الاشتراك";
+            _isRefreshingSubscription = false;
+        }
+    }
+
+    /// <summary>
+    /// يبدّل القالب النشط ويعرض نصه المحفوظ ويبني أزرار المتغيرات الخاصة به.
+    /// </summary>
+    private void SelectTemplateTab(TemplateKind kind)
+    {
+        _activeTemplate = kind;
+        UpdateTemplateTabsStyle(kind);
+
+        (string title, string key, string defaultValue, string[] variables) = GetTemplateConfig(kind);
+        TemplateTitleLabel.Text = title;
+        TemplateEditor.Text = Preferences.Default.Get(key, defaultValue);
+        BuildVariableChips(variables);
+    }
+
+    /// <summary>
+    /// يبني أزرار المتغيرات القابلة للضغط؛ الضغط على أي متغير يدرجه مباشرة في نص القالب.
+    /// </summary>
+    private void BuildVariableChips(string[] variables)
+    {
+        VariableChipsContainer.Children.Clear();
+        Color chipBg = GetColorResource("LightSurfaceContainer");
+        Color chipStroke = GetColorResource("BrandTeal");
+        Color chipText = GetColorResource("BrandNavy");
+
+        foreach (string variable in variables)
+        {
+            var chip = new Border
+            {
+                BackgroundColor = chipBg,
+                Stroke = chipStroke,
+                StrokeThickness = 1,
+                StrokeShape = new RoundRectangle { CornerRadius = 10 },
+                Padding = new Thickness(10, 5),
+                Margin = new Thickness(0, 0, 6, 6),
+                Content = new Label
+                {
+                    Text = variable,
+                    FontFamily = "CairoSemiBold",
+                    FontSize = 11,
+                    TextColor = chipText
+                }
+            };
+
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => InsertVariableIntoEditor(variable);
+            chip.GestureRecognizers.Add(tap);
+
+            VariableChipsContainer.Children.Add(chip);
+        }
+    }
+
+    /// <summary>
+    /// يدرج المتغير المختار في موضع المؤشر داخل مربع نص القالب (أو في نهايته).
+    /// </summary>
+    private void InsertVariableIntoEditor(string variable)
+    {
+        string currentText = TemplateEditor.Text ?? string.Empty;
+        int cursor = Math.Clamp(TemplateEditor.CursorPosition, 0, currentText.Length);
+
+        string prefix = cursor > 0 && currentText[cursor - 1] != ' ' ? " " : string.Empty;
+        string inserted = prefix + variable + " ";
+
+        TemplateEditor.Text = currentText.Insert(cursor, inserted);
+        TemplateEditor.CursorPosition = cursor + inserted.Length;
+        TemplateEditor.Focus();
+    }
+
+    private (string Title, string Key, string DefaultText, string[] Variables) GetTemplateConfig(TemplateKind kind)
+    {
+        return kind switch
+        {
+            TemplateKind.Invoice => ("قالب رسالة الفاتورة", MessageTemplateStore.InvoiceTemplateKey, MessageTemplateService.DefaultInvoiceTemplate, MessageTemplateService.InvoiceVariables),
+            TemplateKind.Customer => ("قالب رسالة تفاصيل العميل", MessageTemplateStore.CustomerTemplateKey, MessageTemplateService.DefaultCustomerTemplate, MessageTemplateService.CustomerVariables),
+            _ => ("قالب رسالة سند القبض", MessageTemplateStore.ReceiptTemplateKey, MessageTemplateService.DefaultReceiptTemplate, MessageTemplateService.ReceiptVariables)
+        };
+    }
+
+    private void UpdateTemplateTabsStyle(TemplateKind active)
+    {
+        SetTabStyle(ReceiptTabButton, ReceiptTabIconPath, ReceiptTabLabel, active == TemplateKind.Receipt);
+        SetTabStyle(InvoiceTabButton, InvoiceTabIconPath, InvoiceTabLabel, active == TemplateKind.Invoice);
+        SetTabStyle(CustomerTabButton, CustomerTabIconPath, CustomerTabLabel, active == TemplateKind.Customer);
+    }
+
+    private void SetTabStyle(Border border, Microsoft.Maui.Controls.Shapes.Path icon, Label label, bool isActive)
+    {
+        Color activeBg = GetColorResource("SuccessGreenContainer");
+        Color activeStroke = GetColorResource("SuccessGreen");
+        Color activeFg = GetColorResource("SuccessGreenOnContainer");
+        Color inactiveBg = GetColorResource("LightSurfaceLowest");
+        Color inactiveStroke = GetColorResource("LightOutlineVariant");
+        Color inactiveFg = GetColorResource("LightOnSurfaceVariant");
+
+        border.BackgroundColor = isActive ? activeBg : inactiveBg;
+        border.Stroke = isActive ? activeStroke : inactiveStroke;
+        border.StrokeThickness = isActive ? 1.5 : 1;
+        icon.Fill = isActive ? activeFg : inactiveFg;
+        label.TextColor = isActive ? activeFg : inactiveFg;
+        label.FontFamily = isActive ? "CairoBold" : "CairoSemiBold";
+    }
+
+    private void InitializeStaticVisuals()
+    {
+        HeaderControl.Load(PageTitle, PageSubtitle);
+
+        LockResetIconPath.Data = IconGeometryHelper.GetGeometry("Icon_LockReset");
+        SubscriptionIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
+        RefreshSubscriptionIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CloudSync");
+        CloudSyncIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CloudSync");
+        CloudChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        SyncCheckIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
+        BackupIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Backup");
+        BackupChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        TemplatesIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
+        ReceiptTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Payments");
+        InvoiceTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ReceiptLong");
+        CustomerTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Person");
+        SaveTemplateIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
+        ResetTemplateIconPath.Data = IconGeometryHelper.GetGeometry("Icon_LockReset");
+        LogoutIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Logout");
+        LogoutChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        InfoIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Info");
+        SupportIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SupportAgent");
+        SupportChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        DeleteAccountIconPath.Data = IconGeometryHelper.GetGeometry("Icon_DeleteForever");
+        DeleteChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+
+        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Group");
+        TransactionsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SwapHoriz");
+        SettingsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Settings");
+    }
+
+    /// <summary>
+    /// يفتح كنترول تغيير الرمز السري المنبثق للتحقق من الرمز القديم وتعيين الرمز الجديد.
+    /// </summary>
+    private void OnChangePasswordTapped(object? sender, TappedEventArgs e)
+    {
+        ChangePasswordOverlay.IsVisible = true;
+        ChangePasswordOverlay.Load(_storeService);
+    }
+
+    private async void OnPasswordChangedSuccess(object? sender, EventArgs e)
+    {
+        ChangePasswordOverlay.IsVisible = false;
+        await DisplayAlertAsync("تم بنجاح", "تم التحقق من الرمز القديم واعتماد الرمز الجديد بنجاح.", "حسناً");
+    }
+
+    private void OnChangePasswordCancelled(object? sender, EventArgs e)
+    {
+        ChangePasswordOverlay.IsVisible = false;
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (ChangePasswordOverlay.IsVisible)
+        {
+            ChangePasswordOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard();
+            return true;
+        }
+
+        // نعيد التاجر إلى شاشة العملاء الرئيسية عند ضغط زر الرجوع بدل إغلاق التطبيق.
+        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage"));
+        return true;
+    }
+
+    /// <summary>
+    /// يضغط نسخة آمنة من قاعدة البيانات بصيغة .zip ويرفعها مباشرة إلى Google Drive عبر السكربت.
+    /// </summary>
+    private async void OnCloudSyncTapped(object? sender, TappedEventArgs e)
+    {
+        // نمنع تكرار الرفع إذا كانت هناك عملية مزامنة جارية.
+        if (_isCloudSyncing)
+        {
+            return;
+        }
+
+        _isCloudSyncing = true;
+        string previousDate = LastBackupLabel.Text;
+        LastBackupLabel.Text = "جاري ضغط ورفع النسخة...";
+
+        try
+        {
+            // نستدعي خدمة المزامنة السحابية لضغط القاعدة ورفعها إلى Drive.
+            BackupUploadResult result = await _cloudSyncService.UploadCloudBackupAsync(FileSystem.CacheDirectory);
+
+            if (!result.Success)
+            {
+                LastBackupLabel.Text = previousDate;
+                await DisplayAlertAsync("تنبيه", result.ErrorMessage, "حسناً");
+                return;
+            }
+
+            // نحفظ وقت الرفع الراجع من Google Drive ونعتمد مزامنة اليوم التلقائية.
+            BackupSyncPreferences.MarkCloudBackupSucceeded(result.UploadedAt);
+            LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
+            await DisplayAlertAsync("تمت المزامنة السحابية", $"تم ضغط قاعدة البيانات ورفعها بنجاح باسم:\n{result.FileName}", "حسناً");
+        }
+        finally
+        {
+            _isCloudSyncing = false;
+        }
+    }
+
+    /// <summary>
+    /// ينشئ نسخة احتياطية حقيقية وآمنة لقاعدة بيانات SQLite ويفتح نافذة المشاركة لحفظها.
+    /// </summary>
+    private async void OnLocalBackupTapped(object? sender, TappedEventArgs e)
+    {
+        try
+        {
+            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
+            string backupPath = System.IO.Path.Combine(FileSystem.AppDataDirectory, "Backups", $"debt_aman_backup_{timestamp}.db");
+
+            await _storeService.CreateLocalBackupAsync(backupPath);
+
+            string displayDate = DateTime.Now.ToString("yyyy-MM-dd  HH:mm");
+            BackupSyncPreferences.MarkLocalBackupSucceeded(displayDate);
+            LastBackupLabel.Text = displayDate;
+
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = "حفظ نسخة احتياطية — أمان الديون",
+                File = new ShareFile(backupPath)
+            });
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("تنبيه", "تم حفظ النسخة الاحتياطية محليًا داخل مجلد Backups في التطبيق.", "حسناً");
+        }
+    }
+
+    private void OnReceiptTemplateTabTapped(object? sender, TappedEventArgs e) => SelectTemplateTab(TemplateKind.Receipt);
+
+    private void OnInvoiceTemplateTabTapped(object? sender, TappedEventArgs e) => SelectTemplateTab(TemplateKind.Invoice);
+
+    private void OnCustomerTemplateTabTapped(object? sender, TappedEventArgs e) => SelectTemplateTab(TemplateKind.Customer);
+
+    private async void OnSaveTemplateTapped(object? sender, TappedEventArgs e)
+    {
+        (_, string key, _, _) = GetTemplateConfig(_activeTemplate);
+        string text = (TemplateEditor.Text ?? string.Empty).Trim();
+
+        if (string.IsNullOrEmpty(text))
+        {
+            await DisplayAlertAsync("تنبيه", "لا يمكن حفظ قالب فارغ. اكتب نص الرسالة أو استعد الافتراضي.", "حسناً");
+            return;
+        }
+
+        Preferences.Default.Set(key, text);
+        await DisplayAlertAsync("تم الحفظ", "تم حفظ قالب الرسالة بنجاح.", "حسناً");
+    }
+
+    private async void OnResetTemplateTapped(object? sender, TappedEventArgs e)
+    {
+        (_, string key, string defaultText, _) = GetTemplateConfig(_activeTemplate);
+        Preferences.Default.Remove(key);
+        TemplateEditor.Text = defaultText;
+        await DisplayAlertAsync("تمت الاستعادة", "تمت استعادة نص القالب الافتراضي.", "حسناً");
+    }
+
+    /// <summary>
+    /// يقفل التطبيق بعد تأكيد المستخدم ويعيده لشاشة تسجيل الدخول بالرمز السري.
+    /// </summary>
+    private async void OnLogoutTapped(object? sender, TappedEventArgs e)
+    {
+        bool confirmed = await DisplayAlertAsync("تسجيل الخروج", "هل تريد قفل التطبيق وتسجيل الخروج؟", "نعم", "إلغاء");
+        if (confirmed)
+        {
+            await Shell.Current.GoToAsync("//LoginPage");
+        }
+    }
+
+    /// <summary>
+    /// يفتح محادثة واتساب مباشرة مع المبرمج/الدعم الفني مرفقة باسم ورقم المتجر لتسهيل الخدمة.
+    /// </summary>
+    private async void OnContactDeveloperTapped(object? sender, TappedEventArgs e)
+    {
+        try
+        {
+            // نرفق اسم المتجر ورقمه في الرسالة تلقائيًا حتى يعرف الدعم الفني صاحب الطلب فورًا.
+            Store? store = await _storeService.GetStoreAsync();
+            string storeInfo = store is null
+                ? string.Empty
+                : $" (المتجر: {store.StoreName} | الرقم: {store.StorePhone})";
+            string message = $"مرحباً، أتواصل معك بخصوص تطبيق أمان الديون{storeInfo}.";
+
+            string whatsappUrl = $"https://wa.me/{DeveloperWhatsAppPhone}?text={Uri.EscapeDataString(message)}";
+            await Launcher.Default.OpenAsync(whatsappUrl);
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("تواصل مع المبرمج", "تعذّر فتح تطبيق واتساب. يمكنك التواصل مباشرة على الرقم: 736664065", "حسناً");
+        }
+    }
+
+    /// <summary>
+    /// يحذف الحساب وجميع بيانات القاعدة المحلية فقط بعد نجاح رفع نسخة احتياطية مضغوطة إلى Google Drive.
+    /// </summary>
+    private async void OnDeleteAccountTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isCloudSyncing)
+        {
+            return;
+        }
+
+        bool confirmed = await DisplayAlertAsync(
+            "تأكيد حذف الحساب",
+            "سيتم أولاً رفع نسخة احتياطية من قاعدة بياناتك إلى السحابة (يتطلب اتصالاً بالإنترنت)، ثم حذف الحساب وجميع البيانات من هذا الجهاز نهائيًا. هل تريد المتابعة؟",
+            "نعم، احذف الحساب",
+            "إلغاء");
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        _isCloudSyncing = true;
+        string previousDate = LastBackupLabel.Text;
+        LastBackupLabel.Text = "جاري رفع النسخة وحذف الحساب...";
+
+        try
+        {
+            // يرفع القاعدة أولاً إلى Drive، ولا يحذف أي بيانات محلية إذا تعذّر الاتصال أو الرفع.
+            await _cloudSyncService.DeleteAccountAfterCloudBackupAsync(FileSystem.CacheDirectory);
+
+            // نمسح تاريخ آخر مزامنة محلي ونعيد التاجر إلى شاشة تسجيل حساب جديد.
+            BackupSyncPreferences.Clear();
+            await DisplayAlertAsync("تم حذف الحساب", "تم رفع نسخة احتياطية من قاعدة بياناتك بنجاح وحذف الحساب وجميع البيانات من هذا الجهاز.", "حسناً");
+            await Shell.Current.GoToAsync("//RegisterPage");
+        }
+        catch (InvalidOperationException ex)
+        {
+            LastBackupLabel.Text = previousDate;
+            await DisplayAlertAsync("تنبيه", ex.Message, "حسناً");
+        }
+        catch (Exception)
+        {
+            LastBackupLabel.Text = previousDate;
+            await DisplayAlertAsync("تنبيه", "يجب عليك الاتصال بالإنترنت لمزامنة قاعدة البيانات ثم حذفها.", "حسناً");
+        }
+        finally
+        {
+            _isCloudSyncing = false;
+        }
+    }
+
+    private async void OnClientsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//ClientsPage");
+
+    private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//TransactionsPage");
+
+    private static Color GetColorResource(string key)
+    {
+        if (Application.Current?.Resources.TryGetValue(key, out object? value) == true && value is Color color)
+        {
+            return color;
+        }
+
+        return Colors.Black;
+    }
+}

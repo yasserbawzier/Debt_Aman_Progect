@@ -1,0 +1,565 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Debt_Aman_Project.Controls"
+             x:Class="Debt_Aman_Project.Pages.SettingsPage"
+             FlowDirection="RightToLeft"
+             BackgroundColor="{StaticResource LightSurface}"
+             Shell.NavBarIsVisible="False">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- 1. كنترول الترويسة العلوية (معاد استخدامه) -->
+        <controls:PageHeaderControl x:Name="HeaderControl" Grid.Row="0" />
+
+        <!-- 2. محتوى صفحة الإعدادات بدون شريط تمرير -->
+        <ScrollView Grid.Row="1"
+                    HorizontalScrollBarVisibility="Never"
+                    VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout Padding="16,14,16,24" Spacing="16">
+
+                <!-- ===== قسم 1: ملف المتجر ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="ملف المتجر"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18"
+                            Padding="14">
+                        <VerticalStackLayout Spacing="12">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalOptions="Center">
+                                <Border Grid.Column="0"
+                                        WidthRequest="56"
+                                        HeightRequest="56"
+                                        StrokeShape="RoundRectangle 14"
+                                        Stroke="{StaticResource LightOutlineVariant}"
+                                        StrokeThickness="1"
+                                        BackgroundColor="{StaticResource BrandNavy}">
+                                    <Image Source="app_logo.png" Aspect="AspectFill" />
+                                </Border>
+
+                                <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                                    <Label Text="اسم المتجر"
+                                           FontFamily="CairoRegular"
+                                           FontSize="11"
+                                           TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                    <Label x:Name="StoreNameLabel"
+                                           Text="متجر الأمان للتجارة"
+                                           FontFamily="CairoBold"
+                                           FontSize="16"
+                                           TextColor="{StaticResource LightPrimary}" />
+                                    <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                        <Label Text="رقم المتجر"
+                                               FontFamily="CairoRegular"
+                                               FontSize="11"
+                                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                                               VerticalOptions="Center" />
+                                        <Border BackgroundColor="{StaticResource SuccessGreenContainer}"
+                                                StrokeThickness="0"
+                                                StrokeShape="RoundRectangle 8"
+                                                Padding="8,2">
+                                            <Label x:Name="StoreCodeLabel"
+                                                   Text="#ST-1001"
+                                                   FlowDirection="LeftToRight"
+                                                   FontFamily="CairoBold"
+                                                   FontSize="11"
+                                                   TextColor="{StaticResource SuccessGreenOnContainer}" />
+                                        </Border>
+                                    </HorizontalStackLayout>
+                                </VerticalStackLayout>
+                            </Grid>
+
+                            <!-- زر تغيير الرمز السري -->
+                            <Border BackgroundColor="{StaticResource SuccessGreenContainer}"
+                                    Stroke="{StaticResource SuccessGreen}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    HeightRequest="44">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnChangePasswordTapped" />
+                                </Border.GestureRecognizers>
+                                <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path x:Name="LockResetIconPath"
+                                          WidthRequest="16"
+                                          HeightRequest="16"
+                                          Fill="{StaticResource SuccessGreenOnContainer}"
+                                          Aspect="Uniform"
+                                          VerticalOptions="Center" />
+                                    <Label Text="تغيير الرمز"
+                                           FontFamily="CairoBold"
+                                           FontSize="13"
+                                           TextColor="{StaticResource SuccessGreenOnContainer}"
+                                           VerticalOptions="Center" />
+                                </HorizontalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- ===== قسم 2: بيانات الاشتراك ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="بيانات الاشتراك"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18"
+                            Padding="14">
+                        <VerticalStackLayout Spacing="12">
+                            <!-- رأس بطاقة الاشتراك: الأيقونة + نوع الخطة + شارة الحالة -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+                                <Border x:Name="SubscriptionIconBadge"
+                                        Grid.Column="0"
+                                        WidthRequest="42"
+                                        HeightRequest="42"
+                                        StrokeShape="RoundRectangle 12"
+                                        StrokeThickness="0"
+                                        BackgroundColor="{StaticResource SuccessGreenContainer}"
+                                        Padding="10">
+                                    <Path x:Name="SubscriptionIconPath"
+                                          WidthRequest="20"
+                                          HeightRequest="20"
+                                          Fill="{StaticResource SuccessGreenOnContainer}"
+                                          Aspect="Uniform"
+                                          HorizontalOptions="Center"
+                                          VerticalOptions="Center" />
+                                </Border>
+
+                                <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                    <Label Text="نوع الباقة"
+                                           FontFamily="CairoRegular"
+                                           FontSize="11"
+                                           TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                    <Label x:Name="SubscriptionPlanLabel"
+                                           Text="جاري التحميل..."
+                                           FontFamily="CairoBold"
+                                           FontSize="15"
+                                           TextColor="{StaticResource LightPrimary}" />
+                                </VerticalStackLayout>
+
+                                <Border x:Name="SubscriptionStatusBadge"
+                                        Grid.Column="2"
+                                        BackgroundColor="{StaticResource SuccessGreenContainer}"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 10"
+                                        Padding="10,4"
+                                        VerticalOptions="Center">
+                                    <Label x:Name="SubscriptionStatusLabel"
+                                           Text="نشط"
+                                           FontFamily="CairoBold"
+                                           FontSize="11"
+                                           TextColor="{StaticResource SuccessGreenOnContainer}" />
+                                </Border>
+                            </Grid>
+
+                            <!-- شريط التواريخ والمدة المتبقية -->
+                            <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                    StrokeThickness="0"
+                                    StrokeShape="RoundRectangle 12"
+                                    Padding="10,10">
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                                    <VerticalStackLayout Grid.Column="0" Spacing="2" HorizontalOptions="Center">
+                                        <Label Text="تاريخ البداية"
+                                               FontFamily="CairoRegular"
+                                               FontSize="10"
+                                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                                               HorizontalTextAlignment="Center" />
+                                        <Label x:Name="SubscriptionStartDateLabel"
+                                               Text="—"
+                                               FlowDirection="LeftToRight"
+                                               FontFamily="CairoBold"
+                                               FontSize="12"
+                                               TextColor="{StaticResource LightOnSurface}"
+                                               HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+
+                                    <VerticalStackLayout Grid.Column="1" Spacing="2" HorizontalOptions="Center">
+                                        <Label Text="تاريخ الانتهاء"
+                                               FontFamily="CairoRegular"
+                                               FontSize="10"
+                                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                                               HorizontalTextAlignment="Center" />
+                                        <Label x:Name="SubscriptionEndDateLabel"
+                                               Text="—"
+                                               FlowDirection="LeftToRight"
+                                               FontFamily="CairoBold"
+                                               FontSize="12"
+                                               TextColor="{StaticResource LightOnSurface}"
+                                               HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+
+                                    <VerticalStackLayout Grid.Column="2" Spacing="2" HorizontalOptions="Center">
+                                        <Label Text="المتبقي"
+                                               FontFamily="CairoRegular"
+                                               FontSize="10"
+                                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                                               HorizontalTextAlignment="Center" />
+                                        <Label x:Name="SubscriptionRemainingLabel"
+                                               Text="—"
+                                               FontFamily="CairoBold"
+                                               FontSize="12"
+                                               TextColor="{StaticResource SuccessGreen}"
+                                               HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+                                </Grid>
+                            </Border>
+
+                            <!-- زر تحديث حالة الاشتراك من الخادم -->
+                            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                    Stroke="{StaticResource BrandTeal}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    HeightRequest="42">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnRefreshSubscriptionTapped" />
+                                </Border.GestureRecognizers>
+                                <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path x:Name="RefreshSubscriptionIconPath"
+                                          WidthRequest="16"
+                                          HeightRequest="16"
+                                          Fill="{StaticResource BrandTeal}"
+                                          Aspect="Uniform"
+                                          VerticalOptions="Center" />
+                                    <Label x:Name="RefreshSubscriptionLabel"
+                                           Text="تحديث حالة الاشتراك"
+                                           FontFamily="CairoBold"
+                                           FontSize="13"
+                                           TextColor="{StaticResource BrandTeal}"
+                                           VerticalOptions="Center" />
+                                </HorizontalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- ===== قسم 3: إدارة البيانات ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="إدارة البيانات"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18">
+                        <VerticalStackLayout Spacing="0">
+                            <!-- مزامنة سحابية -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnCloudSyncTapped" />
+                                </Grid.GestureRecognizers>
+                                <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                    <Path x:Name="CloudSyncIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                    <Label Text="مزامنة سحابية" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" />
+                                    <Label Text="حفظ ومزامنة السجلات تلقائيًا" FontFamily="CairoRegular" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                </VerticalStackLayout>
+                                <Path x:Name="CloudChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
+                            </Grid>
+
+                            <!-- شريط حالة النسخ/المزامنة -->
+                            <Grid ColumnDefinitions="*,Auto" BackgroundColor="{StaticResource LightSurfaceContainer}" Padding="14,7">
+                                <HorizontalStackLayout Grid.Column="0" Spacing="5" VerticalOptions="Center">
+                                    <Path x:Name="SyncCheckIconPath" WidthRequest="13" HeightRequest="13" Fill="{StaticResource SuccessGreen}" Aspect="Uniform" VerticalOptions="Center" />
+                                    <Label Text="تمت المزامنة" FontFamily="CairoSemiBold" FontSize="11" TextColor="{StaticResource SuccessGreen}" VerticalOptions="Center" />
+                                </HorizontalStackLayout>
+                                <Label x:Name="LastBackupLabel" Grid.Column="1" Text="لم تُنشأ بعد" FlowDirection="LeftToRight" FontFamily="CairoSemiBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" VerticalOptions="Center" />
+                            </Grid>
+
+                            <BoxView HeightRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                            <!-- نسخ قاعدة بيانات محلية -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnLocalBackupTapped" />
+                                </Grid.GestureRecognizers>
+                                <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                    <Path x:Name="BackupIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                    <Label Text="نسخ قاعدة بيانات محلية" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" />
+                                    <Label Text="حفظ نسخة احتياطية آمنة ومشاركتها" FontFamily="CairoRegular" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                </VerticalStackLayout>
+                                <Path x:Name="BackupChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- ===== قسم 3: رسائل التطبيق (قوالب الرسائل + المتغيرات القابلة للضغط) ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="رسائل التطبيق"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18"
+                            Padding="14">
+                        <VerticalStackLayout Spacing="12">
+                            <!-- رأس بطاقة القوالب -->
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalOptions="Center">
+                                <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                    <Path x:Name="TemplatesIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                    <Label Text="قوالب الرسائل المرسلة" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" />
+                                    <Label Text="اختر نوع القالب واضغط على المتغيرات لإدراجها في النص" FontFamily="CairoRegular" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                </VerticalStackLayout>
+                            </Grid>
+
+                            <BoxView HeightRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                            <!-- تبويبات أنواع القوالب الثلاثة: سند القبض / الفاتورة / تفاصيل العميل -->
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                                <Border x:Name="ReceiptTabButton" Grid.Column="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Stroke="{StaticResource SuccessGreen}" StrokeThickness="1.5" StrokeShape="RoundRectangle 12" Padding="6,10">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnReceiptTemplateTabTapped" />
+                                    </Border.GestureRecognizers>
+                                    <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
+                                        <Path x:Name="ReceiptTabIconPath" WidthRequest="18" HeightRequest="18" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" />
+                                        <Label x:Name="ReceiptTabLabel" Text="سند القبض" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource SuccessGreenOnContainer}" HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+                                </Border>
+
+                                <Border x:Name="InvoiceTabButton" Grid.Column="1" BackgroundColor="{StaticResource LightSurfaceLowest}" Stroke="{StaticResource LightOutlineVariant}" StrokeThickness="1" StrokeShape="RoundRectangle 12" Padding="6,10">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnInvoiceTemplateTabTapped" />
+                                    </Border.GestureRecognizers>
+                                    <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
+                                        <Path x:Name="InvoiceTabIconPath" WidthRequest="18" HeightRequest="18" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" HorizontalOptions="Center" />
+                                        <Label x:Name="InvoiceTabLabel" Text="الفاتورة" FontFamily="CairoSemiBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+                                </Border>
+
+                                <Border x:Name="CustomerTabButton" Grid.Column="2" BackgroundColor="{StaticResource LightSurfaceLowest}" Stroke="{StaticResource LightOutlineVariant}" StrokeThickness="1" StrokeShape="RoundRectangle 12" Padding="6,10">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnCustomerTemplateTabTapped" />
+                                    </Border.GestureRecognizers>
+                                    <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
+                                        <Path x:Name="CustomerTabIconPath" WidthRequest="18" HeightRequest="18" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" HorizontalOptions="Center" />
+                                        <Label x:Name="CustomerTabLabel" Text="تفاصيل العميل" FontFamily="CairoSemiBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </Grid>
+
+                            <!-- عنوان القالب الحالي -->
+                            <Label x:Name="TemplateTitleLabel"
+                                   Text="قالب رسالة سند القبض"
+                                   FontFamily="CairoBold"
+                                   FontSize="13"
+                                   TextColor="{StaticResource LightPrimary}" />
+
+                            <!-- أزرار المتغيرات القابلة للضغط (تُدرج مباشرة داخل نص القالب) -->
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="اضغط على أي متغير لإدراجه في نص الرسالة:"
+                                       FontFamily="CairoRegular"
+                                       FontSize="11"
+                                       TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                <FlexLayout x:Name="VariableChipsContainer"
+                                            Wrap="Wrap"
+                                            Direction="Row"
+                                            AlignItems="Start"
+                                            JustifyContent="Start" />
+                            </VerticalStackLayout>
+
+                            <!-- حقل نص القالب -->
+                            <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                    Stroke="{StaticResource LightOutlineVariant}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    Padding="10,8">
+                                <Editor x:Name="TemplateEditor"
+                                        HeightRequest="96"
+                                        FontFamily="CairoRegular"
+                                        FontSize="13"
+                                        TextColor="{StaticResource LightOnSurface}"
+                                        BackgroundColor="Transparent"
+                                        AutoSize="Disabled" />
+                            </Border>
+
+                            <!-- زرا حفظ القالب واستعادة الافتراضي -->
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <Border Grid.Column="0"
+                                        BackgroundColor="{StaticResource SuccessGreenContainer}"
+                                        Stroke="{StaticResource SuccessGreen}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 12"
+                                        HeightRequest="42">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnSaveTemplateTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="SaveTemplateIconPath" WidthRequest="15" HeightRequest="15" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" VerticalOptions="Center" />
+                                        <Label Text="حفظ القالب" FontFamily="CairoBold" FontSize="12" TextColor="{StaticResource SuccessGreenOnContainer}" VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+
+                                <Border Grid.Column="1"
+                                        BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                        Stroke="{StaticResource LightOutlineVariant}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 12"
+                                        HeightRequest="42">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnResetTemplateTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="ResetTemplateIconPath" WidthRequest="15" HeightRequest="15" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
+                                        <Label Text="استعادة الافتراضي" FontFamily="CairoSemiBold" FontSize="12" TextColor="{StaticResource LightOnSurfaceVariant}" VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- ===== قسم 4: إعدادات التطبيق ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="إعدادات التطبيق"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnLogoutTapped" />
+                            </Grid.GestureRecognizers>
+                            <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                <Path x:Name="LogoutIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                            </Border>
+                            <Label Grid.Column="1" Text="تسجيل الخروج" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" VerticalOptions="Center" />
+                            <Path x:Name="LogoutChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- ===== قسم 5: معلومات التطبيق ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="معلومات التطبيق"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18">
+                        <VerticalStackLayout Spacing="0">
+                            <!-- إصدار التطبيق -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                                <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                    <Path x:Name="InfoIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+                                <Label Grid.Column="1" Text="إصدار التطبيق" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" VerticalOptions="Center" />
+                                <Border Grid.Column="2" BackgroundColor="{StaticResource LightSurfaceContainer}" Stroke="{StaticResource LightOutlineVariant}" StrokeThickness="1" StrokeShape="RoundRectangle 8" Padding="10,3" VerticalOptions="Center">
+                                    <Label x:Name="VersionLabel" Text="v1.0" FlowDirection="LeftToRight" FontFamily="CairoSemiBold" FontSize="12" TextColor="{StaticResource LightOnSurfaceVariant}" />
+                                </Border>
+                            </Grid>
+
+                            <BoxView HeightRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                            <!-- تواصل مع المبرمج -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnContactDeveloperTapped" />
+                                </Grid.GestureRecognizers>
+                                <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                    <Path x:Name="SupportIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+                                <Label Grid.Column="1" Text="تواصل مع المبرمج" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" VerticalOptions="Center" />
+                                <Path x:Name="SupportChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- ===== قسم 6: إدارة الحساب ===== -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="إدارة الحساب"
+                           FontFamily="CairoBold"
+                           FontSize="13"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource ErrorRed}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 18">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnDeleteAccountTapped" />
+                            </Grid.GestureRecognizers>
+                            <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource ErrorRedContainer}" Padding="9">
+                                <Path x:Name="DeleteAccountIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource ErrorRed}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                            </Border>
+                            <Label Grid.Column="1" Text="حذف الحساب" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource ErrorRed}" VerticalOptions="Center" />
+                            <Path x:Name="DeleteChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource ErrorRed}" Aspect="Uniform" VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- 3. شريط التنقل السفلي -->
+        <Border Grid.Row="2"
+                BackgroundColor="{StaticResource LightSurfaceLowest}"
+                Stroke="{StaticResource LightOutlineVariant}"
+                StrokeThickness="1"
+                Padding="8,10">
+            <Grid ColumnDefinitions="*,*,*">
+                <VerticalStackLayout Grid.Column="0" Spacing="4" HorizontalOptions="Center">
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnClientsTabTapped" />
+                    </VerticalStackLayout.GestureRecognizers>
+                    <Path x:Name="ClientsTabIconPath" WidthRequest="22" HeightRequest="22" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" HorizontalOptions="Center" />
+                    <Label Text="العملاء" FontFamily="CairoSemiBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Grid.Column="1" Spacing="4" HorizontalOptions="Center">
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnTransactionsTabTapped" />
+                    </VerticalStackLayout.GestureRecognizers>
+                    <Path x:Name="TransactionsTabIconPath" WidthRequest="22" HeightRequest="22" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" HorizontalOptions="Center" />
+                    <Label Text="الحركات" FontFamily="CairoSemiBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Grid.Column="2" Spacing="4" HorizontalOptions="Center">
+                    <Path x:Name="SettingsTabIconPath" WidthRequest="22" HeightRequest="22" Fill="{StaticResource BrandTeal}" Aspect="Uniform" HorizontalOptions="Center" />
+                    <Label Text="الإعدادات" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource BrandTeal}" HorizontalOptions="Center" />
+                </VerticalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- 4. كنترول تغيير الرمز السري المنبثق -->
+        <controls:ChangePasswordControl x:Name="ChangePasswordOverlay"
+                                        Grid.Row="0"
+                                        Grid.RowSpan="3"
+                                        IsVisible="False"
+                                        PasswordChanged="OnPasswordChangedSuccess"
+                                        Cancelled="OnChangePasswordCancelled" />
+
+    </Grid>
+</ContentPage>

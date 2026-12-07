@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Debt_Aman_Project/Debt_Aman_Project.csproj" />
+  <Project Path="DebtAman.Logic/DebtAman.Logic.csproj" />
+  <Project Path="DebtAman.Data/DebtAman.Data.csproj" />
+</Solution>

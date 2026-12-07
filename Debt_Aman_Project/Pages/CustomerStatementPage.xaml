@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Debt_Aman_Project.Controls"
+             x:Class="Debt_Aman_Project.Pages.CustomerStatementPage"
+             FlowDirection="RightToLeft"
+             BackgroundColor="{StaticResource LightSurface}"
+             Shell.NavBarIsVisible="False">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- 1. الترويسة العلوية مع زر الرجوع واسم العميل -->
+        <Border Grid.Row="0"
+                BackgroundColor="{StaticResource LightSurface}"
+                StrokeThickness="0"
+                Padding="16,12">
+            <Border.Shadow>
+                <Shadow Brush="#C3C6CE" Offset="0,1" Radius="0" Opacity="0.8" />
+            </Border.Shadow>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalOptions="Center">
+                <Border Grid.Column="0"
+                        WidthRequest="38"
+                        HeightRequest="38"
+                        StrokeShape="RoundRectangle 19"
+                        StrokeThickness="0"
+                        BackgroundColor="{StaticResource LightSurfaceContainer}"
+                        Padding="9">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnBackTapped" />
+                    </Border.GestureRecognizers>
+                    <Path x:Name="BackIconPath"
+                          WidthRequest="18"
+                          HeightRequest="18"
+                          Fill="{StaticResource LightOnSurface}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Center" />
+                </Border>
+
+                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                    <Label Text="كشف حساب العميل"
+                           FontFamily="CairoBold"
+                           FontSize="19"
+                           TextColor="{StaticResource LightPrimary}" />
+                    <Label x:Name="CustomerSubtitleLabel"
+                           FontFamily="CairoRegular"
+                           FontSize="12"
+                           TextColor="{StaticResource LightOnSurfaceVariant}" />
+                </VerticalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- 2. المحتوى الرئيسي: الرصيد + الإجماليات + شريط التاريخ والفلترة + قائمة حركات العميل -->
+        <Grid Grid.Row="1"
+              RowDefinitions="Auto,Auto,Auto,Auto,*"
+              Padding="16,14,16,0"
+              RowSpacing="10">
+
+            <!-- أ) بطاقة الرصيد المستحق الملونة حسب الحالة (أحمر / أزرق / أخضر) -->
+            <Border x:Name="BalanceCardBorder"
+                    Grid.Row="0"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 18"
+                    BackgroundColor="{StaticResource SuccessGreen}"
+                    HeightRequest="80">
+                <Grid ColumnDefinitions="56,*">
+                    <Grid x:Name="BalanceAccentBox"
+                          Grid.Column="0"
+                          BackgroundColor="#004E37">
+                        <Path x:Name="WalletIconPath"
+                              WidthRequest="24"
+                              HeightRequest="24"
+                              Fill="{StaticResource White}"
+                              Aspect="Uniform"
+                              HorizontalOptions="Center"
+                              VerticalOptions="Center" />
+                    </Grid>
+
+                    <Grid Grid.Column="1"
+                          ColumnDefinitions="Auto,*"
+                          ColumnSpacing="6"
+                          Padding="10,0"
+                          VerticalOptions="Center">
+                        <Border Grid.Column="0"
+                                BackgroundColor="#33FFFFFF"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 12"
+                                Padding="8,3"
+                                VerticalOptions="Center">
+                            <HorizontalStackLayout Spacing="4" VerticalOptions="Center">
+                                <Path x:Name="StatusIconPath"
+                                      WidthRequest="11"
+                                      HeightRequest="11"
+                                      Fill="{StaticResource White}"
+                                      Aspect="Uniform"
+                                      VerticalOptions="Center" />
+                                <Label x:Name="StatusTextLabel"
+                                       FontFamily="CairoSemiBold"
+                                       FontSize="10.5"
+                                       TextColor="{StaticResource White}"
+                                       VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </Border>
+
+                        <Label x:Name="BalanceLabel"
+                               Grid.Column="1"
+                               FontFamily="CairoExtraBold"
+                               FontSize="18"
+                               TextColor="{StaticResource White}"
+                               HorizontalOptions="Fill"
+                               HorizontalTextAlignment="End"
+                               MaxLines="1"
+                               LineBreakMode="TailTruncation"
+                               VerticalOptions="Center" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- ب) بطاقتا إجمالي الفواتير وإجمالي السداد -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Border Grid.Column="0"
+                        BackgroundColor="{StaticResource LightSurfaceLowest}"
+                        Stroke="{StaticResource LightOutlineVariant}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 14"
+                        Padding="12,10">
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="إجمالي الفواتير"
+                               FontFamily="CairoRegular"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOnSurfaceVariant}" />
+                        <Label x:Name="TotalInvoicesLabel"
+                               Text="0 ر.ي"
+                               FontFamily="CairoExtraBold"
+                               FontSize="16"
+                               TextColor="{StaticResource ErrorRed}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Grid.Column="1"
+                        BackgroundColor="{StaticResource LightSurfaceLowest}"
+                        Stroke="{StaticResource LightOutlineVariant}"
+                        StrokeThickness="1"
+                        StrokeShape="RoundRectangle 14"
+                        Padding="12,10">
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="إجمالي السداد"
+                               FontFamily="CairoRegular"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOnSurfaceVariant}" />
+                        <Label x:Name="TotalPaymentsLabel"
+                               Text="0 ر.ي"
+                               FontFamily="CairoExtraBold"
+                               FontSize="16"
+                               TextColor="{StaticResource SuccessGreen}" />
+                    </VerticalStackLayout>
+                </Border>
+            </Grid>
+
+            <!-- ج) شريط التاريخ (من - إلى بعنوان صغير أعلى كل مربع ليظهر التاريخ كاملاً) وزر غير المسددة -->
+            <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                <!-- من تاريخ -->
+                <VerticalStackLayout Grid.Column="0" Spacing="3">
+                    <Label Text="من"
+                           FontFamily="CairoBold"
+                           FontSize="10.5"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 12"
+                            HeightRequest="38"
+                            Padding="4,0">
+                        <DatePicker x:Name="FromDatePicker"
+                                    Format="yyyy/MM/dd"
+                                    FontFamily="CairoSemiBold"
+                                    FontSize="11.5"
+                                    HorizontalOptions="Fill"
+                                    VerticalOptions="Center"
+                                    TextColor="{StaticResource LightOnSurface}"
+                                    DateSelected="OnDateRangeChanged" />
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- إلى تاريخ -->
+                <VerticalStackLayout Grid.Column="1" Spacing="3">
+                    <Label Text="إلى"
+                           FontFamily="CairoBold"
+                           FontSize="10.5"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+                    <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 12"
+                            HeightRequest="38"
+                            Padding="4,0">
+                        <DatePicker x:Name="ToDatePicker"
+                                    Format="yyyy/MM/dd"
+                                    FontFamily="CairoSemiBold"
+                                    FontSize="11.5"
+                                    HorizontalOptions="Fill"
+                                    VerticalOptions="Center"
+                                    TextColor="{StaticResource LightOnSurface}"
+                                    DateSelected="OnDateRangeChanged" />
+                    </Border>
+                </VerticalStackLayout>
+
+                <!-- زر الفواتير غير المسددة (محاذي على نفس مستوى مربعي التاريخ) -->
+                <VerticalStackLayout Grid.Column="2" Spacing="3">
+                    <Label Text="الحالة"
+                           FontFamily="CairoBold"
+                           FontSize="10.5"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           Margin="4,0" />
+                    <Border x:Name="UnpaidFilterButton"
+                            BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 12"
+                            HeightRequest="38"
+                            Padding="6,0">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnUnpaidFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <HorizontalStackLayout Spacing="4" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Path x:Name="UnpaidFilterIconPath"
+                                  WidthRequest="12"
+                                  HeightRequest="12"
+                                  Fill="{StaticResource LightOnSurfaceVariant}"
+                                  Aspect="Uniform"
+                                  VerticalOptions="Center" />
+                            <Label x:Name="UnpaidFilterLabel"
+                                   Text="غير المسددة"
+                                   FontFamily="CairoBold"
+                                   FontSize="10.5"
+                                   MaxLines="1"
+                                   TextColor="{StaticResource LightOnSurfaceVariant}"
+                                   VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </Grid>
+
+            <!-- د) عنوان تفاصيل الحركات مع عداد الحركات -->
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" VerticalOptions="Center" Margin="2,2,2,0">
+                <Label Grid.Column="0"
+                       Text="تفاصيل الحركات"
+                       FontFamily="CairoBold"
+                       FontSize="15"
+                       TextColor="{StaticResource LightPrimary}"
+                       VerticalOptions="Center" />
+
+                <Border Grid.Column="1"
+                        BackgroundColor="{StaticResource LightSurfaceContainer}"
+                        StrokeThickness="0"
+                        StrokeShape="RoundRectangle 10"
+                        Padding="10,3">
+                    <Label x:Name="TransactionsCountLabel"
+                           Text="0 حركات"
+                           FontFamily="CairoSemiBold"
+                           FontSize="11"
+                           TextColor="{StaticResource LightOnSurfaceVariant}" />
+                </Border>
+            </Grid>
+
+            <!-- هـ) قائمة حركات العميل باستخدام نفس كنترول TransactionCardControl -->
+            <CollectionView x:Name="StatementCollectionView"
+                            Grid.Row="4"
+                            SelectionMode="None"
+                            VerticalScrollBarVisibility="Never"
+                            HorizontalScrollBarVisibility="Never"
+                            RemainingItemsThreshold="3"
+                            RemainingItemsThresholdReached="OnRemainingItemsThresholdReached">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="10" />
+                </CollectionView.ItemsLayout>
+
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Padding="24" Spacing="6">
+                        <Label Text="لا توجد حركات مطابقة حاليًا"
+                               FontFamily="CairoBold"
+                               FontSize="15"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="جرّب تغيير نطاق التاريخ أو عرض الفواتير غير المسددة"
+                               FontFamily="CairoRegular"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOutline}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
+
+                <CollectionView.Footer>
+                    <Grid HeightRequest="16" BackgroundColor="Transparent" />
+                </CollectionView.Footer>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <controls:TransactionCardControl
+                            BindingContextChanged="OnTransactionCardBindingContextChanged"
+                            CardClicked="OnTransactionCardClicked" />
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+        <!-- 3. زر تصدير PDF ثابت بالأسفل -->
+        <Border Grid.Row="2"
+                BackgroundColor="{StaticResource LightSurface}"
+                StrokeThickness="0"
+                Padding="16,10,16,14">
+            <Border x:Name="ExportPdfButton"
+                    BackgroundColor="{StaticResource LightPrimary}"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 14"
+                    HeightRequest="48">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnExportPdfTapped" />
+                </Border.GestureRecognizers>
+                <HorizontalStackLayout Spacing="8" HorizontalOptions="Center" VerticalOptions="Center">
+                    <Path x:Name="PdfIconPath"
+                          WidthRequest="18"
+                          HeightRequest="18"
+                          Fill="{StaticResource White}"
+                          Aspect="Uniform"
+                          VerticalOptions="Center" />
+                    <Label Text="تصدير PDF"
+                           FontFamily="CairoBold"
+                           FontSize="14"
+                           TextColor="{StaticResource White}"
+                           VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </Border>
+        </Border>
+
+        <!-- 4. نافذة تفاصيل سند القبض (معاد استخدامها) -->
+        <controls:PaymentBondDetailsControl x:Name="PaymentBondDetailsOverlay"
+                                            Grid.Row="0"
+                                            Grid.RowSpan="3"
+                                            IsVisible="False"
+                                            WhatsAppClicked="OnBondDetailsWhatsAppClicked"
+                                            SmsClicked="OnBondDetailsSmsClicked"
+                                            DeleteClicked="OnBondDetailsDeleteClicked"
+                                            Closed="OnBondDetailsClosed" />
+
+        <!-- 5. نافذة تفاصيل الفاتورة (معاد استخدامها) -->
+        <controls:InvoiceDetailsControl x:Name="InvoiceDetailsOverlay"
+                                        Grid.Row="0"
+                                        Grid.RowSpan="3"
+                                        IsVisible="False"
+                                        WhatsAppClicked="OnInvoiceDetailsWhatsAppClicked"
+                                        SmsClicked="OnInvoiceDetailsSmsClicked"
+                                        DeleteClicked="OnInvoiceDetailsDeleteClicked"
+                                        Closed="OnInvoiceDetailsClosed" />
+
+        <!-- 6. كنترول مشاركة كشف الحساب PDF عبر واتساب بعد التصدير -->
+        <controls:StatementPdfReadyControl x:Name="PdfReadyOverlay"
+                                           Grid.Row="0"
+                                           Grid.RowSpan="3"
+                                           IsVisible="False"
+                                           ShareRequested="OnPdfShareRequested"
+                                           ViewPdfRequested="OnPdfViewRequested"
+                                           Dismissed="OnPdfOverlayDismissed" />
+
+    </Grid>
+</ContentPage>

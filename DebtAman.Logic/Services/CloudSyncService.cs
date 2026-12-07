@@ -1,0 +1,957 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using DebtAman.Data.Models;
+using DebtAman.Data.Repositories;
+using DebtAman.Logic.Models;
+
+namespace DebtAman.Logic.Services;
+
+/// <summary>
+/// خدمة طبقة المنطق المسؤولة عن المزامنة السحابية مع Google Apps Script:
+/// تسجيل المتجر وفحص الاشتراك في Google Sheets، وضغط ورفع النسخة الاحتياطية (.zip) إلى Google Drive.
+/// </summary>
+public class CloudSyncService
+{
+    // إعدادات الرابط والمفتاح السري ومهل الانتظار.
+    private readonly CloudSyncOptions _options;
+
+    // خدمة المتجر للتحقق من كلمة المرور وإنشاء النسخة الاحتياطية الآمنة.
+    private readonly StoreService _storeService;
+
+    // مستودع جدول الاشتراكات المحلي للعمل أوفلاين عند انقطاع الإنترنت.
+    private readonly SubscriptionRepository _subscriptionRepository;
+
+    // عميل HTTP المشترك للتواصل مع رابط Google Apps Script.
+    private readonly HttpClient _httpClient;
+
+    // قفل لمنع تداخل المزامنة السحابية التلقائية اليومية مع المزامنة اليدوية في نفس اللحظة.
+    private readonly SemaphoreSlim _backupLock = new(1, 1);
+
+    // ثوابت أسماء الأوامر والخطط المطابقة للسكربت بدون نصوص سحرية.
+    private const string ActionRegisterStore = "registerStore";
+    private const string ActionCheckSubscription = "checkSubscription";
+    private const string ActionUploadBackup = "uploadBackup";
+    private const string ActionLogoutStore = "logoutStore";
+    private const string ReasonDeviceMismatch = "device_mismatch";
+    private const string TrialPlanName = "Trial";
+
+    /// <summary>
+    /// حدث يُطلق عند اكتشاف اختلاف الجهاز (device_mismatch) أثناء التحديث الخلفي لإغلاق التطبيق فورًا.
+    /// </summary>
+    public event EventHandler<string>? DeviceMismatchDetected;
+    private const string ZipExtension = "zip";
+    private const string BackupDbEntryName = "debt_aman.db";
+    private const string DateFormat = "yyyy-MM-dd";
+    private const int DefaultTrialDays = 30;
+    private const int ExpiringSoonThresholdDays = 5;
+
+    // خيارات تحليل JSON (لم نعد نحتاج Reflection بفضل Utf8JsonWriter و JsonDocument).
+
+    /// <summary>
+    /// يهيئ خدمة المزامنة السحابية بجميع اعتمادياتها عبر Dependency Injection.
+    /// </summary>
+    public CloudSyncService(
+        CloudSyncOptions options,
+        StoreService storeService,
+        SubscriptionRepository subscriptionRepository,
+        HttpClient httpClient)
+    {
+        // نحفظ مراجع الإعدادات والخدمات المحقونة.
+        _options = options;
+        _storeService = storeService;
+        _subscriptionRepository = subscriptionRepository;
+        _httpClient = httpClient;
+    }
+
+    /// <summary>
+    /// يسجّل حساب متجر جديد؛ يشترط توفر الإنترنت للتحقق من عدم تكرار رقم المتجر في Google Sheets
+    /// وتوثيق الفترة التجريبية قبل حفظ الحساب محليًا.
+    /// </summary>
+    public async Task<SubscriptionCheckResult> RegisterStoreWithSyncAsync(
+        string storeName,
+        string storePhone,
+        string password,
+        string deviceId)
+    {
+        // 1. نجهّز كائن المتجر الجديد بعد التحقق من المدخلات وتشفير كلمة المرور.
+        Store newStore = await _storeService.PrepareNewStoreAsync(storeName, storePhone, password);
+
+        // 2. نرسل طلب التسجيل أونلاين إلى Google Sheets للتحقق من عدم تكرار رقم المتجر.
+        ScriptSubscriptionResponse? serverResponse = await TrySendSubscriptionRequestAsync(
+            ActionRegisterStore, newStore, deviceId);
+
+        // 3. نمنع إنشاء الحساب إذا لم يتوفر اتصال بالإنترنت أو تعذّر الوصول للخادم.
+        if (serverResponse is null)
+        {
+            throw new InvalidOperationException("يتطلب إنشاء حساب متجر جديد اتصالاً بالإنترنت . يرجى الاتصال بالإنترنت والمحاولة مجددًا.");
+        }
+
+        // 4. إذا رفض الخادم الطلب بسبب خطأ عام (مثل مفتاح سري غير مطابق).
+        if (!serverResponse.Ok)
+        {
+            throw new InvalidOperationException("تعذّر إتمام التسجيل لدى الخادم حاليًا. يرجى المحاولة مرة أخرى.");
+        }
+
+        // 5. إذا رد الخادم برفض التسجيل (مثل تكرار رقم الهاتف) نمنع الحفظ ونعرض الرسالة.
+        if (!serverResponse.IsAllowed)
+        {
+            string message = !string.IsNullOrWhiteSpace(serverResponse.Error)
+                ? serverResponse.Error
+                : MapReasonToArabicMessage(serverResponse.Reason);
+            throw new InvalidOperationException(message);
+        }
+
+        // 6. بعد موافقة الخادم نحفظ المتجر محليًا في جدول Stores ونحفظ اشتراكه التجريبي.
+        await _storeService.SaveStoreAsync(newStore);
+        return await SaveInitialSubscriptionAsync(serverResponse);
+    }
+
+    /// <summary>
+    /// يتحقق من كلمة المرور والاشتراك محليًا بشكل فوري (أوفلاين أولاً)،
+    /// ثم يزامن حالة الاشتراك مع Google Sheets في الخلفية دون تأخير دخول التاجر.
+    /// </summary>
+    public async Task<SubscriptionCheckResult> LoginWithSubscriptionCheckAsync(
+        string? enteredStorePhone,
+        string password,
+        string deviceId)
+    {
+        // 1. نتحقق أولاً من صحة كلمة المرور محليًا بشكل فوري.
+        Store store = await _storeService.LoginAsync(enteredStorePhone, password);
+
+        // 2. نفحص سجل الاشتراك المحلي فورًا: إذا كان ساريًا نسمح بالدخول فورًا ونزامن الشيت في الخلفية!
+        SubscriptionCheckResult? instantLocalResult = await TryFastLocalLoginAsync();
+        if (instantLocalResult is not null)
+        {
+            // نحدّث حالة الاشتراك من Google Sheets في الخلفية بدون أي انتظار على واجهة المستخدم.
+            _ = RefreshSubscriptionInBackgroundAsync(store, deviceId);
+            return instantLocalResult;
+        }
+
+        // 3. إذا كان الاشتراك المحلي منتهيًا أو موقوفًا فقط، نفحص الخادم الآن (ربما جدّدت له الإدارة).
+        ScriptSubscriptionResponse? serverResponse = await TrySendSubscriptionRequestAsync(
+            ActionCheckSubscription, store, deviceId);
+
+        if (serverResponse is { Ok: true })
+        {
+            return await ProcessServerSubscriptionResponseAsync(serverResponse);
+        }
+
+        // 4. إذا لم يتوفر إنترنت والاشتراك المحلي منتهٍ أو موقوف، نظهر رسالة السبب الدقيقة.
+        return await VerifyLocalSubscriptionOfflineAsync();
+    }
+
+    /// <summary>
+    /// يجلب ملخص آخر اشتراك محفوظ محليًا لعرضه في شاشة الإعدادات.
+    /// </summary>
+    public async Task<SubscriptionSummary?> GetCurrentSubscriptionSummaryAsync()
+    {
+        Subscription? latestSub = await _subscriptionRepository.GetLatestAsync();
+        return latestSub is null ? null : BuildSubscriptionSummary(latestSub);
+    }
+
+    /// <summary>
+    /// يزامن حالة الاشتراك مباشرة من Google Sheets عند الضغط على «تحديث حالة الاشتراك» في الإعدادات.
+    /// </summary>
+    public async Task<SubscriptionSummary?> RefreshSubscriptionNowAsync(string deviceId)
+    {
+        Store? store = await _storeService.GetStoreAsync();
+        if (store is null)
+        {
+            throw new InvalidOperationException("لا يوجد متجر مسجل حاليًا.");
+        }
+
+        ScriptSubscriptionResponse? serverResponse = await TrySendSubscriptionRequestAsync(
+            ActionCheckSubscription, store, deviceId);
+
+        if (serverResponse is null)
+        {
+            throw new InvalidOperationException("يجب عليك الاتصال بالإنترنت لتحديث حالة الاشتراك.");
+        }
+
+        if (!serverResponse.Ok)
+        {
+            throw new InvalidOperationException("تعذّر تحديث حالة الاشتراك من الخادم حاليًا. يرجى المحاولة لاحقًا.");
+        }
+
+        // في حالة اختلاف DeviceId لا نضيف أي سطر في جدول Subscriptions ونغلق التطبيق فورًا.
+        if (!serverResponse.IsAllowed &&
+            string.Equals(serverResponse.Reason, ReasonDeviceMismatch, StringComparison.OrdinalIgnoreCase))
+        {
+            DeviceMismatchDetected?.Invoke(this, MapReasonToArabicMessage(ReasonDeviceMismatch));
+            return null;
+        }
+
+        string today = DateTime.Today.ToString(DateFormat);
+        string status = string.IsNullOrWhiteSpace(serverResponse.Status) ? TrialPlanName : serverResponse.Status;
+        string startDate = string.IsNullOrWhiteSpace(serverResponse.StartDate) ? today : serverResponse.StartDate;
+        string endDate = IsLifetimePlan(status) || string.IsNullOrWhiteSpace(serverResponse.EndDate)
+            ? string.Empty
+            : serverResponse.EndDate;
+
+        await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, serverResponse.IsAllowed, today);
+        return await GetCurrentSubscriptionSummaryAsync();
+    }
+
+    /// <summary>
+    /// يتحقق سريعًا من سريان الاشتراك المحلي للدخول الفوري؛ يرجع null إذا كان منتهيًا أو موقوفًا ليُفحص أونلاين.
+    /// </summary>
+    private async Task<SubscriptionCheckResult?> TryFastLocalLoginAsync()
+    {
+        string today = DateTime.Today.ToString(DateFormat);
+        Subscription? latestSub = await _subscriptionRepository.GetLatestAsync();
+
+        // إذا لم يوجد أي سجل اشتراك سابق (متجر قديم قبل إضافة الاشتراكات) ننشئ له فترة تجريبية محلية.
+        if (latestSub is null)
+        {
+            string endDate = DateTime.Today.AddDays(DefaultTrialDays).ToString(DateFormat);
+            await SaveLocalSubscriptionAsync(TrialPlanName, today, endDate, true, today);
+            return new SubscriptionCheckResult { IsAllowed = true, IsFromServer = false, Status = TrialPlanName, StartDate = today, EndDate = endDate };
+        }
+
+        // نمنع الدخول فورًا إذا تم إرجاع ساعة الجهاز للخلف.
+        if (!string.IsNullOrWhiteSpace(latestSub.LastCheckDate) &&
+            string.CompareOrdinal(today, latestSub.LastCheckDate) < 0)
+        {
+            throw new InvalidOperationException("تم اكتشاف تغيير في تاريخ الجهاز للخلف. يرجى ضبط التاريخ الصحيح ثم المحاولة مجددًا.");
+        }
+
+        // إذا كان الحساب موقوفًا أو منتهي الصلاحية محليًا (مع استثناء Lifetime)، نرجع null ليفحص الخادم.
+        bool isExpired = !IsLifetimePlan(latestSub.PlanType) &&
+                         !string.IsNullOrWhiteSpace(latestSub.EndDate) &&
+                         string.CompareOrdinal(today, latestSub.EndDate) > 0;
+        if (!latestSub.IsActive || isExpired)
+        {
+            return null;
+        }
+
+        // الاشتراك سارٍ محليًا → نحدّث آخر تاريخ فتح ونسمح بالدخول الفوري!
+        await _subscriptionRepository.UpdateLastCheckDateAsync(latestSub.Id, today);
+        return new SubscriptionCheckResult
+        {
+            IsAllowed = true,
+            IsFromServer = false,
+            Status = latestSub.PlanType,
+            StartDate = latestSub.StartDate,
+            EndDate = latestSub.EndDate
+        };
+    }
+
+    /// <summary>
+    /// يحدّث سجل الاشتراك المحلي من Google Sheets بصمت في الخلفية بعد الدخول الفوري.
+    /// </summary>
+    private async Task RefreshSubscriptionInBackgroundAsync(Store store, string deviceId)
+    {
+        try
+        {
+            ScriptSubscriptionResponse? serverResponse = await TrySendSubscriptionRequestAsync(
+                ActionCheckSubscription, store, deviceId);
+
+            if (serverResponse is not { Ok: true })
+            {
+                return;
+            }
+
+            // في حالة اختلاف DeviceId لا نضيف أي سطر في جدول Subscriptions، بل نطلق حدث الإغلاق الفوري للتطبيق.
+            if (!serverResponse.IsAllowed &&
+                string.Equals(serverResponse.Reason, ReasonDeviceMismatch, StringComparison.OrdinalIgnoreCase))
+            {
+                DeviceMismatchDetected?.Invoke(this, MapReasonToArabicMessage(ReasonDeviceMismatch));
+                return;
+            }
+
+            string today = DateTime.Today.ToString(DateFormat);
+            string status = string.IsNullOrWhiteSpace(serverResponse.Status) ? TrialPlanName : serverResponse.Status;
+            string startDate = string.IsNullOrWhiteSpace(serverResponse.StartDate) ? today : serverResponse.StartDate;
+            // إذا كان الاشتراك Lifetime أو بدون تاريخ انتهاء في الشيت نحفظه فارغًا (مدى الحياة).
+            string endDate = IsLifetimePlan(status) || string.IsNullOrWhiteSpace(serverResponse.EndDate)
+                ? string.Empty
+                : serverResponse.EndDate;
+
+            await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, serverResponse.IsAllowed, today);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر التحديث الخلفي للاشتراك: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// يرفع نسخة احتياطية سحابية تلقائيًا بصمت في الخلفية إذا لم تتم مزامنة اليوم بعد.
+    /// يرجع null إذا تمت مزامنة اليوم مسبقًا أو لم يوجد متجر أو كانت هناك مزامنة جارية.
+    /// </summary>
+    public async Task<BackupUploadResult?> TryAutoBackupIfDueAsync(string tempDirectory, string? lastCloudBackupDay)
+    {
+        string today = DateTime.Today.ToString(DateFormat);
+        if (string.Equals(lastCloudBackupDay, today, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (!await _storeService.HasRegisteredStoreAsync())
+        {
+            return null;
+        }
+
+        // إذا كانت هناك عملية مزامنة جارية بالفعل نخرج فورًا دون تعطيل أي خيط.
+        if (!await _backupLock.WaitAsync(0))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await UploadCloudBackupCoreAsync(tempDirectory);
+        }
+        finally
+        {
+            _backupLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// يأخذ نسخة احتياطية آمنة من SQLite، يضغطها بصيغة .zip، ويرفعها إلى مجلدك في Google Drive.
+    /// </summary>
+    public async Task<BackupUploadResult> UploadCloudBackupAsync(string tempDirectory)
+    {
+        await _backupLock.WaitAsync();
+        try
+        {
+            return await UploadCloudBackupCoreAsync(tempDirectory);
+        }
+        finally
+        {
+            _backupLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// المنطق الداخلي لضغط قاعدة SQLite ورفعها إلى Google Drive بعد أخذ قفل المزامنة.
+    /// </summary>
+    private async Task<BackupUploadResult> UploadCloudBackupCoreAsync(string tempDirectory)
+    {
+        // نتأكد من وجود متجر مسجل قبل البدء بالرفع.
+        Store? store = await _storeService.GetStoreAsync();
+        if (store is null)
+        {
+            return CreateFailedBackupResult("لا يوجد حساب متجر مسجل لرفع نسخته الاحتياطية.");
+        }
+
+        // نجهّز مسارات مؤقتة آمنة لملف القاعدة وملف الضغط.
+        string runId = Guid.NewGuid().ToString("N");
+        string tempDbPath = Path.Combine(tempDirectory, $"backup_{runId}.db");
+        string tempZipPath = Path.Combine(tempDirectory, $"backup_{runId}.zip");
+
+        try
+        {
+            // ننشئ نسخة SQLite آمنة ثم نضغطها بصيغة zip ونحوّلها إلى Base64.
+            await _storeService.CreateLocalBackupAsync(tempDbPath);
+            CompressDatabaseFile(tempDbPath, tempZipPath);
+            string fileBase64 = Convert.ToBase64String(await File.ReadAllBytesAsync(tempZipPath));
+
+            // نرسل النسخة المضغوطة إلى سكربت Google Drive ونقرأ النتيجة.
+            return await SendBackupPayloadAsync(store, fileBase64);
+        }
+        catch (TaskCanceledException)
+        {
+            return CreateFailedBackupResult("يجب عليك الاتصال بالإنترنت لمزامنة قاعدة البيانات (انتهت مهلة الاتصال).");
+        }
+        catch (HttpRequestException)
+        {
+            return CreateFailedBackupResult("يجب عليك الاتصال بالإنترنت لمزامنة قاعدة البيانات ورفعها إلى Drive.");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"فشل رفع النسخة السحابية: {ex}");
+            return CreateFailedBackupResult($"تعذّر تجهيز أو رفع النسخة الاحتياطية: {ex.Message}");
+        }
+        finally
+        {
+            // نحذف الملفات المؤقتة دائمًا حتى لا تستهلك مساحة الجهاز.
+            DeleteFileQuietly(tempDbPath);
+            DeleteFileQuietly(tempZipPath);
+        }
+    }
+
+    /// <summary>
+    /// يرفع نسخة احتياطية مضغوطة من قاعدة البيانات إلى Google Drive أولاً؛
+    /// وإذا نجح الرفع فقط يحذف جميع بيانات قاعدة البيانات والحساب من هذا الجهاز.
+    /// </summary>
+    public async Task DeleteAccountAfterCloudBackupAsync(string tempDirectory)
+    {
+        // 1. نتحقق من وجود متجر مسجل قبل البدء.
+        Store? store = await _storeService.GetStoreAsync();
+        if (store is null)
+        {
+            throw new InvalidOperationException("لا يوجد حساب متجر مسجل لحذفه.");
+        }
+
+        // 2. نرفع نسخة قاعدة البيانات إلى Google Drive أولاً؛ لا نحذف أي شيء إذا فشل الرفع أو انقطع الإنترنت.
+        BackupUploadResult backupResult = await UploadCloudBackupAsync(tempDirectory);
+        if (!backupResult.Success)
+        {
+            string reason = !string.IsNullOrWhiteSpace(backupResult.ErrorMessage)
+                ? backupResult.ErrorMessage
+                : "يجب عليك الاتصال بالإنترنت لمزامنة قاعدة البيانات ورفعها أولاً ثم حذف الحساب.";
+            throw new InvalidOperationException(reason);
+        }
+
+        // 3. نُعلم السكربت بتفريغ DeviceId لهذا الجهاز بعد حفظ النسخة السحابية (بأفضل محاولة دون تعطيل الحذف).
+        await TryNotifyStoreUnlinkAsync(store);
+
+        // 4. بعد التأكد من وصول النسخة إلى Google Drive نحذف جميع البيانات المحلية نهائيًا.
+        await _storeService.ClearAllLocalDataAsync();
+    }
+
+    /// <summary>
+    /// يرسل إشعار فك ارتباط الجهاز (logoutStore) بعد رفع النسخة عند حذف الحساب لتمكين الاستعادة على جهاز جديد.
+    /// </summary>
+    private async Task TryNotifyStoreUnlinkAsync(Store store)
+    {
+        if (string.IsNullOrWhiteSpace(_options.WebAppUrl))
+        {
+            return;
+        }
+
+        try
+        {
+            var payload = new Dictionary<string, string>
+            {
+                ["secret"] = _options.SecretKey,
+                ["action"] = ActionLogoutStore,
+                ["storeId"] = store.Id,
+                ["phone"] = store.StorePhone
+            };
+
+            await PostJsonAsync(payload, _options.RequestTimeoutSeconds);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر إرسال إشعار فك ارتباط الجهاز عند الحذف: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// يحفظ الاشتراك الابتدائي محليًا سواء جاء من الخادم أو كفترة تجريبية محلية أوفلاين.
+    /// </summary>
+    private async Task<SubscriptionCheckResult> SaveInitialSubscriptionAsync(ScriptSubscriptionResponse? serverResponse)
+    {
+        string today = DateTime.Today.ToString(DateFormat);
+        bool isFromServer = serverResponse is { Ok: true, IsAllowed: true };
+
+        string status = isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.Status)
+            ? serverResponse.Status
+            : TrialPlanName;
+        string startDate = isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.StartDate)
+            ? serverResponse.StartDate
+            : today;
+        string endDate = isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.EndDate)
+            ? serverResponse.EndDate
+            : DateTime.Today.AddDays(DefaultTrialDays).ToString(DateFormat);
+
+        await SaveLocalSubscriptionAsync(status, startDate, endDate, true, today);
+
+        return new SubscriptionCheckResult
+        {
+            IsAllowed = true,
+            IsFromServer = isFromServer,
+            Status = status,
+            StartDate = startDate,
+            EndDate = endDate
+        };
+    }
+
+    /// <summary>
+    /// يحدّث جدول الاشتراكات المحلي برد الخادم ويمنع الدخول إذا كان الاشتراك منتهيًا أو موقوفًا.
+    /// </summary>
+    private async Task<SubscriptionCheckResult> ProcessServerSubscriptionResponseAsync(ScriptSubscriptionResponse response)
+    {
+        // في حالة اختلاف DeviceId نمنع الدخول ونغلق بدون إضافة أو تعديل أي سطر في جدول Subscriptions.
+        if (!response.IsAllowed &&
+            string.Equals(response.Reason, ReasonDeviceMismatch, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(MapReasonToArabicMessage(ReasonDeviceMismatch));
+        }
+
+        string today = DateTime.Today.ToString(DateFormat);
+        string status = string.IsNullOrWhiteSpace(response.Status) ? TrialPlanName : response.Status;
+        string startDate = string.IsNullOrWhiteSpace(response.StartDate) ? today : response.StartDate;
+        // إذا كان الاشتراك Lifetime أو بدون تاريخ انتهاء في الشيت نحفظه فارغًا (مدى الحياة).
+        string endDate = IsLifetimePlan(status) || string.IsNullOrWhiteSpace(response.EndDate)
+            ? string.Empty
+            : response.EndDate;
+
+        // نضيف سطرًا جديدًا فقط إذا تغيّرت بيانات الاشتراك فعليًا، وإلا نحدّث تاريخ آخر فحص فقط.
+        await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, response.IsAllowed, today);
+
+        if (!response.IsAllowed)
+        {
+            throw new InvalidOperationException(MapReasonToArabicMessage(response.Reason));
+        }
+
+        return new SubscriptionCheckResult
+        {
+            IsAllowed = true,
+            IsFromServer = true,
+            Status = status,
+            StartDate = startDate,
+            EndDate = endDate
+        };
+    }
+
+    /// <summary>
+    /// يفحص الاشتراك المحفوظ محليًا عند انقطاع الإنترنت ويمنع التلاعب بساعة الجهاز.
+    /// </summary>
+    private async Task<SubscriptionCheckResult> VerifyLocalSubscriptionOfflineAsync()
+    {
+        string today = DateTime.Today.ToString(DateFormat);
+        Subscription? latestSub = await _subscriptionRepository.GetLatestAsync();
+
+        // إذا لم يوجد سجل اشتراك محلي لمتجر قديم، ننشئ له فترة تجريبية محلية حتى يتصل بالإنترنت.
+        if (latestSub is null)
+        {
+            string endDate = DateTime.Today.AddDays(DefaultTrialDays).ToString(DateFormat);
+            await SaveLocalSubscriptionAsync(TrialPlanName, today, endDate, true, today);
+            return new SubscriptionCheckResult { IsAllowed = true, IsFromServer = false, Status = TrialPlanName, StartDate = today, EndDate = endDate };
+        }
+
+        // نمنع الدخول إذا كان الحساب موقوفًا في آخر تحديث من الخادم.
+        if (!latestSub.IsActive)
+        {
+            throw new InvalidOperationException("تم إيقاف حساب المتجر مؤقتًا. يرجى الاتصال بالإنترنت للتحديث أو التواصل مع الإدارة.");
+        }
+
+        // نمنع الدخول إذا أرجع المستخدم تاريخ الجوال للخلف قبل آخر تاريخ فتح مسجل.
+        if (!string.IsNullOrWhiteSpace(latestSub.LastCheckDate) &&
+            string.CompareOrdinal(today, latestSub.LastCheckDate) < 0)
+        {
+            throw new InvalidOperationException("تم اكتشاف تغيير في تاريخ الجهاز للخلف. يرجى ضبط التاريخ الصحيح ثم المحاولة مجددًا.");
+        }
+
+        // نمنع الدخول إذا تجاوز تاريخ اليوم تاريخ انتهاء الاشتراك المحلي (لا ينطبق على Lifetime).
+        if (!IsLifetimePlan(latestSub.PlanType) &&
+            !string.IsNullOrWhiteSpace(latestSub.EndDate) &&
+            string.CompareOrdinal(today, latestSub.EndDate) > 0)
+        {
+            throw new InvalidOperationException("انتهت صلاحية اشتراكك. يرجى الاتصال بالإنترنت للتحديث أو التواصل مع الإدارة للتجديد.");
+        }
+
+        // نحدّث آخر تاريخ فتح محلي ونسمح بالدخول أوفلاين.
+        await _subscriptionRepository.UpdateLastCheckDateAsync(latestSub.Id, today);
+        return new SubscriptionCheckResult
+        {
+            IsAllowed = true,
+            IsFromServer = false,
+            Status = latestSub.PlanType,
+            StartDate = latestSub.StartDate,
+            EndDate = latestSub.EndDate
+        };
+    }
+
+    /// <summary>
+    /// يرسل طلب registerStore أو checkSubscription إلى السكربت ويرجع null إذا تعذّر الاتصال (أوفلاين).
+    /// </summary>
+    private async Task<ScriptSubscriptionResponse?> TrySendSubscriptionRequestAsync(
+        string action,
+        Store store,
+        string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(_options.WebAppUrl))
+        {
+            return null;
+        }
+
+        var payload = new Dictionary<string, string>
+        {
+            ["secret"] = _options.SecretKey,
+            ["action"] = action,
+            ["storeId"] = store.Id,
+            ["storeName"] = store.StoreName,
+            ["phone"] = store.StorePhone,
+            ["deviceId"] = deviceId
+        };
+
+        try
+        {
+            string responseText = await PostJsonAsync(payload, _options.RequestTimeoutSeconds);
+            return ParseSubscriptionResponse(responseText);
+        }
+        catch (Exception ex)
+        {
+            // نسجّل سبب تعذر الاتصال للتشخيص ثم نرجع null لتفعيل وضع الأوفلاين بسلاسة.
+            Debug.WriteLine($"تعذّر الاتصال بخادم الاشتراكات ({action}): {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// يرسل ملف النسخة الاحتياطية المضغوط بصيغة Base64 إلى سكربت Google Drive.
+    /// </summary>
+    private async Task<BackupUploadResult> SendBackupPayloadAsync(Store store, string fileBase64)
+    {
+        if (string.IsNullOrWhiteSpace(_options.WebAppUrl))
+        {
+            return CreateFailedBackupResult("رابط المزامنة السحابية غير مهيأ في إعدادات التطبيق.");
+        }
+
+        var payload = new Dictionary<string, string>
+        {
+            ["secret"] = _options.SecretKey,
+            ["action"] = ActionUploadBackup,
+            ["storeId"] = store.Id,
+            ["storeName"] = store.StoreName,
+            ["phone"] = store.StorePhone,
+            ["fileBase64"] = fileBase64,
+            ["extension"] = ZipExtension
+        };
+
+        string responseText = await PostJsonAsync(payload, _options.BackupTimeoutSeconds);
+        ScriptBackupResponse? result = ParseBackupResponse(responseText);
+
+        if (result is null || !result.Ok)
+        {
+            return CreateFailedBackupResult("رفض الخادم حفظ النسخة الاحتياطية. تأكد من إعدادات السكربت وصلاحيات المجلد.");
+        }
+
+        return new BackupUploadResult
+        {
+            Success = true,
+            FileName = result.FileName ?? string.Empty,
+            UploadedAt = result.UploadedAt ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+        };
+    }
+
+    /// <summary>
+    /// ينفّذ طلب HTTP POST بصيغة JSON (بناء آمن تمامًا ضد IL Trimming في نسخة Release لأندرويد).
+    /// </summary>
+    private async Task<string> PostJsonAsync(Dictionary<string, string> payload, int timeoutSeconds)
+    {
+        string json = BuildJsonObject(payload);
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+
+        using HttpResponseMessage response = await _httpClient.PostAsync(_options.WebAppUrl, content, cts.Token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(cts.Token);
+    }
+
+    /// <summary>
+    /// يبني نص JSON مباشرة بـ Utf8JsonWriter دون الاعتماد على Reflection لضمان عمله 100% في نسخة Release.
+    /// </summary>
+    private static string BuildJsonObject(Dictionary<string, string> fields)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (KeyValuePair<string, string> pair in fields)
+            {
+                writer.WriteString(pair.Key, pair.Value ?? string.Empty);
+            }
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    /// <summary>
+    /// يقرأ رد السكربت الخاص بالاشتراك باستخدام JsonDocument بدون Reflection.
+    /// </summary>
+    private static ScriptSubscriptionResponse? ParseSubscriptionResponse(string json)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
+        JsonElement root = doc.RootElement;
+        return new ScriptSubscriptionResponse
+        {
+            Ok = TryGetBool(root, "ok"),
+            IsAllowed = TryGetBool(root, "isAllowed"),
+            Reason = TryGetString(root, "reason"),
+            Status = TryGetString(root, "status"),
+            StartDate = TryGetString(root, "startDate"),
+            EndDate = TryGetString(root, "endDate"),
+            Error = TryGetString(root, "error")
+        };
+    }
+
+    /// <summary>
+    /// يقرأ رد السكربت الخاص برفع النسخة الاحتياطية باستخدام JsonDocument بدون Reflection.
+    /// </summary>
+    private static ScriptBackupResponse? ParseBackupResponse(string json)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
+        JsonElement root = doc.RootElement;
+        return new ScriptBackupResponse
+        {
+            Ok = TryGetBool(root, "ok"),
+            FileId = TryGetString(root, "fileId"),
+            FileName = TryGetString(root, "fileName"),
+            UploadedAt = TryGetString(root, "uploadedAt"),
+            Error = TryGetString(root, "error")
+        };
+    }
+
+    private static bool TryGetBool(JsonElement root, string name)
+    {
+        return root.TryGetProperty(name, out JsonElement prop) &&
+               (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False) &&
+               prop.GetBoolean();
+    }
+
+    private static string? TryGetString(JsonElement root, string name)
+    {
+        return root.TryGetProperty(name, out JsonElement prop) && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()
+            : null;
+    }
+
+    /// <summary>
+    /// يضيف سطرًا جديدًا في جدول Subscriptions المحلي فقط إذا تغيّر نوع الخطة أو تاريخ البداية أو النهاية أو حالة التفعيل؛
+    /// أما إذا لم تتغير بيانات الاشتراك (مثل تسجيل دخول عادي أو تغيير DeviceId فقط) فيحدّث LastCheckDate دون تكرار الصفوف.
+    /// </summary>
+    private async Task SyncLocalSubscriptionIfChangedAsync(
+        string planType,
+        string startDate,
+        string endDate,
+        bool isActive,
+        string lastCheckDate)
+    {
+        Subscription? latest = await _subscriptionRepository.GetLatestAsync();
+        bool isSameSubscription = latest is not null &&
+                                  string.Equals(latest.PlanType, planType, StringComparison.OrdinalIgnoreCase) &&
+                                  string.Equals(latest.StartDate, startDate, StringComparison.Ordinal) &&
+                                  string.Equals(latest.EndDate, endDate, StringComparison.Ordinal) &&
+                                  latest.IsActive == isActive;
+
+        if (isSameSubscription)
+        {
+            // لم تتغير تفاصيل الاشتراك -> نحدّث تاريخ آخر فحص فقط بدون إضافة سطر جديد.
+            await _subscriptionRepository.UpdateLastCheckDateAsync(latest!.Id, lastCheckDate);
+            return;
+        }
+
+        // تغيّرت بيانات الاشتراك (تجديد / ترقية / إيقاف / تفعيل) -> نضيف سطرًا جديدًا كآخر تحديث ونحفظ القديم كأرشيف.
+        await SaveLocalSubscriptionAsync(planType, startDate, endDate, isActive, lastCheckDate);
+    }
+
+    private static bool IsLifetimePlan(string? planType)
+    {
+        return string.Equals(planType?.Trim(), "Lifetime", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// يحفظ سجل اشتراك جديد في جدول Subscriptions المحلي.
+    /// </summary>
+    private async Task SaveLocalSubscriptionAsync(
+        string planType,
+        string startDate,
+        string endDate,
+        bool isActive,
+        string lastCheckDate)
+    {
+        var subscription = new Subscription
+        {
+            Id = Guid.NewGuid().ToString(),
+            PlanType = planType,
+            StartDate = startDate,
+            EndDate = endDate,
+            IsActive = isActive,
+            LastCheckDate = lastCheckDate
+        };
+
+        await _subscriptionRepository.AddAsync(subscription);
+    }
+
+    /// <summary>
+    /// يضغط ملف قاعدة البيانات داخل ملف .zip باستخدام مكتبة .NET المدمجة.
+    /// </summary>
+    private static void CompressDatabaseFile(string sourceDbPath, string destinationZipPath)
+    {
+        using ZipArchive archive = ZipFile.Open(destinationZipPath, ZipArchiveMode.Create);
+        archive.CreateEntryFromFile(sourceDbPath, BackupDbEntryName, CompressionLevel.Optimal);
+    }
+
+    /// <summary>
+    /// يحوّل رمز سبب المنع القادم من السكربت إلى رسالة عربية واضحة للمستخدم.
+    /// </summary>
+    private static string MapReasonToArabicMessage(string? reason)
+    {
+        return reason switch
+        {
+            "duplicate_phone" => "رقم الهاتف مسجل مسبقاً لمتجر آخر، يرجى استخدام رقم آخر أو استيراد نسختك الاحتياطية.",
+            "suspended" => "تم إيقاف حساب المتجر مؤقتًا من قبل الإدارة. يرجى التواصل مع الدعم الفني.",
+            "expired" => "انتهت صلاحية اشتراكك. يرجى التواصل مع الإدارة لتجديد الاشتراك.",
+            "device_mismatch" => "هذا الحساب مربوط حاليًا بجهاز آخر. يرجى التواصل مع الإدارة لنقل الحساب.",
+            _ => "تعذّر التحقق من صلاحية الاشتراك حاليًا. يرجى التواصل مع الإدارة."
+        };
+    }
+
+    /// <summary>
+    /// يبني ملخص اشتراك جاهزًا للعرض في شاشة الإعدادات مع حساب الأيام المتبقية وحالة الباقة.
+    /// </summary>
+    private static SubscriptionSummary BuildSubscriptionSummary(Subscription sub)
+    {
+        bool isLifetime = IsLifetimePlan(sub.PlanType) || string.IsNullOrWhiteSpace(sub.EndDate);
+        bool isActive = sub.IsActive;
+        bool isExpired = false;
+        bool isExpiringSoon = false;
+        string remainingText;
+        string statusBadge;
+
+        if (!isActive)
+        {
+            statusBadge = "موقوف";
+            remainingText = "موقوف";
+        }
+        else if (isLifetime)
+        {
+            statusBadge = "مدى الحياة";
+            remainingText = "مدى الحياة";
+        }
+        else if (DateTime.TryParseExact(sub.EndDate, DateFormat, System.Globalization.CultureInfo.InvariantCulture,
+                     System.Globalization.DateTimeStyles.None, out DateTime endDateValue))
+        {
+            int daysLeft = (endDateValue.Date - DateTime.Today).Days;
+            if (daysLeft < 0)
+            {
+                isExpired = true;
+                statusBadge = "منتهي";
+                remainingText = "منتهي";
+            }
+            else if (daysLeft == 0)
+            {
+                isExpiringSoon = true;
+                statusBadge = "ينتهي اليوم";
+                remainingText = "ينتهي اليوم";
+            }
+            else if (daysLeft <= ExpiringSoonThresholdDays)
+            {
+                isExpiringSoon = true;
+                statusBadge = "قارب على الانتهاء";
+                remainingText = $"{daysLeft} يوم";
+            }
+            else
+            {
+                statusBadge = string.Equals(sub.PlanType, TrialPlanName, StringComparison.OrdinalIgnoreCase)
+                    ? "تجريبي"
+                    : "نشط";
+                remainingText = $"{daysLeft} يوم";
+            }
+        }
+        else
+        {
+            statusBadge = "نشط";
+            remainingText = "غير محدد";
+        }
+
+        return new SubscriptionSummary
+        {
+            PlanType = sub.PlanType,
+            PlanDisplayName = MapPlanDisplayName(sub.PlanType, isLifetime),
+            StatusBadgeText = statusBadge,
+            StartDate = string.IsNullOrWhiteSpace(sub.StartDate) ? "غير محدد" : sub.StartDate,
+            EndDateDisplay = isLifetime ? "مدى الحياة" : sub.EndDate,
+            RemainingDaysText = remainingText,
+            IsLifetime = isLifetime,
+            IsActive = isActive,
+            IsExpired = isExpired,
+            IsExpiringSoon = isExpiringSoon
+        };
+    }
+
+    /// <summary>
+    /// يحوّل اسم الخطة الإنجليزي إلى مسمى عربي واضح للعرض.
+    /// </summary>
+    private static string MapPlanDisplayName(string planType, bool isLifetime)
+    {
+        if (isLifetime)
+        {
+            return "اشتراك مدى الحياة";
+        }
+
+        return (planType ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "trial" => "فترة تجريبية",
+            "monthly" => "اشتراك شهري",
+            "yearly" => "اشتراك سنوي",
+            "active" => "اشتراك نشط",
+            "suspended" => "اشتراك موقوف",
+            _ => string.IsNullOrWhiteSpace(planType) ? "فترة تجريبية" : planType.Trim()
+        };
+    }
+
+    /// <summary>
+    /// ينشئ كائن نتيجة فشل لعملية رفع النسخة السحابية.
+    /// </summary>
+    private static BackupUploadResult CreateFailedBackupResult(string errorMessage)
+    {
+        return new BackupUploadResult
+        {
+            Success = false,
+            ErrorMessage = errorMessage
+        };
+    }
+
+    /// <summary>
+    /// يحذف ملفًا مؤقتًا بأمان دون تعطيل سير العملية إذا لم يكن موجودًا.
+    /// </summary>
+    private static void DeleteFileQuietly(string filePath)
+    {
+        try
+        {
+            if (File.Exists(filePath))
+            {
+                File.Delete(filePath);
+            }
+        }
+        catch (IOException ex)
+        {
+            Debug.WriteLine($"تعذّر حذف الملف المؤقت {filePath}: {ex.Message}");
+        }
+    }
+
+    // نموذج داخلي لقراءة رد السكربت الخاص بالتسجيل وفحص الاشتراك.
+    private sealed class ScriptSubscriptionResponse
+    {
+        [JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+
+        [JsonPropertyName("isAllowed")]
+        public bool IsAllowed { get; set; }
+
+        [JsonPropertyName("reason")]
+        public string? Reason { get; set; }
+
+        [JsonPropertyName("status")]
+        public string? Status { get; set; }
+
+        [JsonPropertyName("startDate")]
+        public string? StartDate { get; set; }
+
+        [JsonPropertyName("endDate")]
+        public string? EndDate { get; set; }
+
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
+    }
+
+    // نموذج داخلي لقراءة رد السكربت الخاص برفع النسخة الاحتياطية.
+    private sealed class ScriptBackupResponse
+    {
+        [JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+
+        [JsonPropertyName("fileId")]
+        public string? FileId { get; set; }
+
+        [JsonPropertyName("fileName")]
+        public string? FileName { get; set; }
+
+        [JsonPropertyName("uploadedAt")]
+        public string? UploadedAt { get; set; }
+
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
+    }
+}

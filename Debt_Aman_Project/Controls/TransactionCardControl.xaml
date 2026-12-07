@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Debt_Aman_Project.Controls.TransactionCardControl"
+             FlowDirection="RightToLeft">
+
+    <!-- كنترول بطاقة حركة واحدة (سند قبض بإطار أخضر أو فاتورة بإطار أحمر مع ملخص الإجمالي والمدفوع والمتبقي) -->
+    <Border x:Name="CardBorder"
+            BackgroundColor="{StaticResource LightSurfaceLowest}"
+            StrokeThickness="2"
+            Stroke="{StaticResource SuccessGreen}"
+            StrokeShape="RoundRectangle 16"
+            Padding="14,12">
+        <Border.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnCardTapped" />
+        </Border.GestureRecognizers>
+
+        <VerticalStackLayout Spacing="10">
+
+            <!-- الصف العلوي: رقم الحركة (#INV أو #RC) يمينًا، والتاريخ يسارًا -->
+            <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                <Border x:Name="CodeBadgeBorder"
+                        Grid.Column="0"
+                        StrokeThickness="0"
+                        StrokeShape="RoundRectangle 8"
+                        Padding="10,3"
+                        HorizontalOptions="Start"
+                        VerticalOptions="Center">
+                    <Label x:Name="CodeBadgeLabel"
+                           FlowDirection="LeftToRight"
+                           FontFamily="CairoBold"
+                           FontSize="12" />
+                </Border>
+
+                <Label x:Name="DateLabel"
+                       Grid.Column="1"
+                       FlowDirection="LeftToRight"
+                       FontFamily="CairoSemiBold"
+                       FontSize="12"
+                       TextColor="{StaticResource LightOnSurfaceVariant}"
+                       VerticalOptions="Center" />
+            </Grid>
+
+            <!-- الصف الأوسط: اسم العميل يمينًا، والمبلغ (للسند) أو شارة حالة السداد (للفاتورة) يسارًا -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                <Label x:Name="CustomerNameLabel"
+                       Grid.Column="0"
+                       FontFamily="CairoBold"
+                       FontSize="16"
+                       TextColor="{StaticResource LightOnSurface}"
+                       VerticalOptions="Center" />
+
+                <!-- مبلغ سند القبض (يظهر فقط لسندات القبض) -->
+                <Label x:Name="BondAmountLabel"
+                       Grid.Column="1"
+                       FontFamily="CairoExtraBold"
+                       FontSize="18"
+                       TextColor="{StaticResource SuccessGreen}"
+                       IsVisible="False"
+                       VerticalOptions="Center" />
+
+                <!-- شارة حالة سداد الفاتورة: مدفوع / مسدد جزئياً / لم يسدد (تظهر فقط للفواتير) -->
+                <Border x:Name="InvoiceStatusBadgeBorder"
+                        Grid.Column="1"
+                        StrokeThickness="0"
+                        StrokeShape="RoundRectangle 12"
+                        Padding="10,4"
+                        IsVisible="False"
+                        VerticalOptions="Center">
+                    <HorizontalStackLayout Spacing="4" VerticalOptions="Center">
+                        <Path x:Name="InvoiceStatusIconPath"
+                              WidthRequest="13"
+                              HeightRequest="13"
+                              Aspect="Uniform"
+                              VerticalOptions="Center" />
+                        <Label x:Name="InvoiceStatusLabel"
+                               FontFamily="CairoBold"
+                               FontSize="11"
+                               VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+                </Border>
+            </Grid>
+
+            <!-- شريط ملخص الفاتورة: الإجمالي | المدفوع | المتبقي (يظهر فقط للفواتير) -->
+            <Border x:Name="InvoiceSummaryBorder"
+                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 12"
+                    Padding="8,10"
+                    IsVisible="False">
+                <Grid ColumnDefinitions="*,1,*,1,*">
+                    <!-- الإجمالي -->
+                    <VerticalStackLayout Grid.Column="0" Spacing="2" HorizontalOptions="Center">
+                        <Label Text="الإجمالي"
+                               FontFamily="CairoRegular"
+                               FontSize="11"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                        <Label x:Name="TotalLabel"
+                               FontFamily="CairoBold"
+                               FontSize="13"
+                               TextColor="{StaticResource LightOnSurface}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+
+                    <BoxView Grid.Column="1" WidthRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                    <!-- المدفوع -->
+                    <VerticalStackLayout Grid.Column="2" Spacing="2" HorizontalOptions="Center">
+                        <Label Text="المدفوع"
+                               FontFamily="CairoRegular"
+                               FontSize="11"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                        <Label x:Name="PaidLabel"
+                               FontFamily="CairoBold"
+                               FontSize="13"
+                               TextColor="{StaticResource SuccessGreen}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+
+                    <BoxView Grid.Column="3" WidthRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                    <!-- المتبقي -->
+                    <VerticalStackLayout Grid.Column="4" Spacing="2" HorizontalOptions="Center">
+                        <Label Text="المتبقي"
+                               FontFamily="CairoRegular"
+                               FontSize="11"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                        <Label x:Name="RemainingLabel"
+                               FontFamily="CairoBold"
+                               FontSize="13"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+
+        </VerticalStackLayout>
+    </Border>
+</ContentView>

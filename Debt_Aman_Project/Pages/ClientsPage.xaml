@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Debt_Aman_Project.Controls"
+             x:Class="Debt_Aman_Project.Pages.ClientsPage"
+             FlowDirection="RightToLeft"
+             BackgroundColor="{StaticResource LightSurface}"
+             Shell.NavBarIsVisible="False">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- 1. كنترول الترويسة العلوية (الشعار + العنوان + عدد العملاء) -->
+        <controls:PageHeaderControl x:Name="HeaderControl" Grid.Row="0" />
+
+        <!-- 2. المحتوى الرئيسي: كنترول البحث + قائمة بطاقات العملاء -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,*" Padding="16,16,16,0" RowSpacing="14">
+
+            <!-- كنترول شريط البحث (يبحث في قاعدة البيانات عند ضغط Enter أو أيقونة البحث) -->
+            <controls:SearchBarControl x:Name="CustomerSearchControl"
+                                       Grid.Row="0"
+                                       SearchSubmitted="OnSearchSubmitted"
+                                       SearchCleared="OnSearchCleared" />
+
+            <!-- قائمة العملاء مع التحميل التلقائي بالدفعات (20 عميلًا في كل دفعة) بدون شريط تمرير -->
+            <CollectionView x:Name="CustomersCollectionView"
+                            Grid.Row="1"
+                            SelectionMode="None"
+                            VerticalScrollBarVisibility="Never"
+                            HorizontalScrollBarVisibility="Never"
+                            RemainingItemsThreshold="3"
+                            RemainingItemsThresholdReached="OnRemainingItemsThresholdReached">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="10" />
+                </CollectionView.ItemsLayout>
+
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Padding="24" Spacing="6">
+                        <Label Text="لا يوجد عملاء لعرضهم حاليًا"
+                               FontFamily="CairoBold"
+                               FontSize="16"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="اضغط على زر الإضافة بالأسفل لتسجيل أول عميل"
+                               FontFamily="CairoRegular"
+                               FontSize="13"
+                               TextColor="{StaticResource LightOutline}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
+
+                <CollectionView.Footer>
+                    <Grid HeightRequest="96" BackgroundColor="Transparent" />
+                </CollectionView.Footer>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <controls:CustomerCardControl
+                            BindingContextChanged="OnCustomerCardBindingContextChanged"
+                            CardClicked="OnCardClicked"
+                            ReceiptClicked="OnCardReceiptClicked"
+                            InvoiceClicked="OnCardInvoiceClicked"
+                            StatementClicked="OnCardStatementClicked" />
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+        <!-- زر إضافة عميل العائم الدائري (ضمن شاشة العملاء) -->
+        <Border Grid.Row="1"
+                WidthRequest="68"
+                HeightRequest="68"
+                StrokeShape="RoundRectangle 34"
+                Stroke="{StaticResource LightSurface}"
+                StrokeThickness="4"
+                BackgroundColor="{StaticResource BrandNavy}"
+                HorizontalOptions="End"
+                VerticalOptions="End"
+                Margin="16,0,16,16"
+                Padding="16">
+            <Border.Shadow>
+                <Shadow Brush="#143250" Offset="0,6" Radius="12" Opacity="0.3" />
+            </Border.Shadow>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnAddCustomerTapped" />
+            </Border.GestureRecognizers>
+            <Path x:Name="AddCustomerIconPath"
+                  WidthRequest="30"
+                  HeightRequest="30"
+                  Fill="{StaticResource White}"
+                  Aspect="Uniform"
+                  HorizontalOptions="Center"
+                  VerticalOptions="Center" />
+        </Border>
+
+        <!-- 3. شريط التنقل السفلي -->
+        <Border Grid.Row="2"
+                BackgroundColor="{StaticResource LightSurfaceLowest}"
+                Stroke="{StaticResource LightOutlineVariant}"
+                StrokeThickness="1"
+                Padding="8,10">
+            <Grid ColumnDefinitions="*,*,*">
+                <!-- تبويب العملاء (نشط) -->
+                <VerticalStackLayout Grid.Column="0" Spacing="4" HorizontalOptions="Center">
+                    <Path x:Name="ClientsTabIconPath"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          Fill="{StaticResource BrandTeal}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center" />
+                    <Label Text="العملاء"
+                           FontFamily="CairoSemiBold"
+                           FontSize="11"
+                           TextColor="{StaticResource BrandTeal}"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <!-- تبويب الحركات -->
+                <VerticalStackLayout Grid.Column="1" Spacing="4" HorizontalOptions="Center">
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnTransactionsTabTapped" />
+                    </VerticalStackLayout.GestureRecognizers>
+                    <Path x:Name="TransactionsTabIconPath"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          Fill="{StaticResource LightOnSurfaceVariant}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center" />
+                    <Label Text="الحركات"
+                           FontFamily="CairoSemiBold"
+                           FontSize="11"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <!-- تبويب الإعدادات -->
+                <VerticalStackLayout Grid.Column="2" Spacing="4" HorizontalOptions="Center">
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnSettingsTabTapped" />
+                    </VerticalStackLayout.GestureRecognizers>
+                    <Path x:Name="SettingsTabIconPath"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          Fill="{StaticResource LightOnSurfaceVariant}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center" />
+                    <Label Text="الإعدادات"
+                           FontFamily="CairoSemiBold"
+                           FontSize="11"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- 4. طبقة كنترول تفاصيل العميل (تظهر عند الضغط على كرت العميل) -->
+        <controls:CustomerDetailsControl x:Name="CustomerDetailsOverlay"
+                                         Grid.Row="0"
+                                         Grid.RowSpan="3"
+                                         IsVisible="False"
+                                         CallClicked="OnDetailsCallClicked"
+                                         WhatsAppClicked="OnDetailsWhatsAppClicked"
+                                         SmsClicked="OnDetailsSmsClicked"
+                                         EditClicked="OnDetailsEditClicked"
+                                         DeleteClicked="OnDetailsDeleteClicked"
+                                         Closed="OnDetailsClosed" />
+
+        <!-- 5. طبقة كنترول إضافة / تعديل عميل (تظهر عند الإضافة أو عند الضغط على تعديل) -->
+        <controls:AddEditCustomerControl x:Name="AddEditCustomerOverlay"
+                                         Grid.Row="0"
+                                         Grid.RowSpan="3"
+                                         IsVisible="False"
+                                         Saved="OnAddEditCustomerSaved"
+                                         Cancelled="OnAddEditCustomerCancelled" />
+
+        <!-- 6. طبقة كنترول إضافة فاتورة جديدة (سريعة أو تفصيلية) -->
+        <controls:AddInvoiceControl x:Name="AddInvoiceOverlay"
+                                    Grid.Row="0"
+                                    Grid.RowSpan="3"
+                                    IsVisible="False"
+                                    Saved="OnInvoiceSaved"
+                                    Cancelled="OnInvoiceCancelled" />
+
+        <!-- 7. طبقة كنترول إضافة سند قبض (سداد) جديد -->
+        <controls:AddPaymentBondControl x:Name="AddPaymentBondOverlay"
+                                        Grid.Row="0"
+                                        Grid.RowSpan="3"
+                                        IsVisible="False"
+                                        Saved="OnPaymentBondSaved"
+                                        Cancelled="OnPaymentBondCancelled" />
+
+    </Grid>
+</ContentPage>

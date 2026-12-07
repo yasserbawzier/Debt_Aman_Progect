@@ -1,0 +1,555 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Debt_Aman_Project.Controls.AddInvoiceControl"
+             FlowDirection="RightToLeft"
+             BackgroundColor="Transparent">
+
+    <!-- شاشة منبثقة (Popup) لإضافة فاتورة جديدة (سريعة أو تفصيلية) -->
+    <Grid>
+
+        <!-- الخلفية المظللة: الضغط عليها يغلق النافذة المنبثقة ويعود لشاشة العملاء -->
+        <BoxView BackgroundColor="#80000000">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnBackdropTapped" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+
+        <!-- حاوية بهوامش تضمن بقاء النافذة داخل حدود الشاشة -->
+        <Grid Padding="14,18"
+              HorizontalOptions="Fill"
+              VerticalOptions="Fill"
+              InputTransparent="True"
+              CascadeInputTransparent="False">
+
+            <!-- بطاقة النافذة المنبثقة -->
+            <Border BackgroundColor="{StaticResource LightSurface}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 22"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Fill"
+                    MaximumWidthRequest="440"
+                    InputTransparent="False">
+                <Border.Shadow>
+                    <Shadow Brush="#000000" Offset="0,10" Radius="24" Opacity="0.25" />
+                </Border.Shadow>
+
+                <Grid RowDefinitions="Auto,Auto,Auto"
+                      Padding="16,14,16,16"
+                      RowSpacing="12">
+
+                    <!-- 1. رأس النافذة المنبثقة: العنوان يمينًا وزر الإغلاق X يسارًا -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+                        <VerticalStackLayout Grid.Column="0" Spacing="1" VerticalOptions="Center">
+                            <Label Text="إضافة فاتورة"
+                                   FontFamily="CairoBold"
+                                   FontSize="18"
+                                   TextColor="{StaticResource LightPrimary}" />
+                            <Label Text="تسجيل فاتورة مبيعات أو دين جديد"
+                                   FontFamily="CairoRegular"
+                                   FontSize="12"
+                                   TextColor="{StaticResource LightOnSurfaceVariant}" />
+                        </VerticalStackLayout>
+
+                        <Border Grid.Column="1"
+                                WidthRequest="36"
+                                HeightRequest="36"
+                                StrokeShape="RoundRectangle 18"
+                                StrokeThickness="0"
+                                BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                VerticalOptions="Center"
+                                Padding="9">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnCloseTapped" />
+                            </Border.GestureRecognizers>
+                            <Path x:Name="CloseIconPath"
+                                  WidthRequest="16"
+                                  HeightRequest="16"
+                                  Fill="{StaticResource LightOnSurface}"
+                                  Aspect="Uniform"
+                                  HorizontalOptions="Center"
+                                  VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
+
+                    <!-- 2. محتوى النموذج القابل للتمرير بدون شريط تمرير -->
+                    <ScrollView x:Name="BodyScrollView"
+                                Grid.Row="1"
+                                HorizontalScrollBarVisibility="Never"
+                                VerticalScrollBarVisibility="Never">
+                        <VerticalStackLayout Spacing="12" HorizontalOptions="Fill">
+
+                            <!-- الأيقونة العلوية -->
+                            <VerticalStackLayout HorizontalOptions="Center" Spacing="3">
+                                <Border WidthRequest="52"
+                                        HeightRequest="52"
+                                        StrokeShape="RoundRectangle 15"
+                                        StrokeThickness="0"
+                                        BackgroundColor="{StaticResource ErrorRed}"
+                                        HorizontalOptions="Center"
+                                        Padding="12">
+                                    <Path x:Name="HeroIconPath"
+                                          WidthRequest="26"
+                                          HeightRequest="26"
+                                          Fill="{StaticResource White}"
+                                          Aspect="Uniform"
+                                          HorizontalOptions="Center"
+                                          VerticalOptions="Center" />
+                                </Border>
+
+                                <Label Text="فاتورة جديدة"
+                                       FontFamily="CairoBold"
+                                       FontSize="17"
+                                       TextColor="{StaticResource ErrorRed}"
+                                       HorizontalTextAlignment="Center" />
+
+                                <Label Text="حدد نوع الفاتورة وأدخل البيانات المطلوبة"
+                                       FontFamily="CairoRegular"
+                                       FontSize="12"
+                                       TextColor="{StaticResource LightOnSurfaceVariant}"
+                                       HorizontalTextAlignment="Center" />
+                            </VerticalStackLayout>
+
+                            <!-- بطاقة اسم العميل (محدد مسبقًا من كرت العميل) -->
+                            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                    Stroke="{StaticResource LightOutlineVariant}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 14"
+                                    Padding="12,10">
+                                <VerticalStackLayout Spacing="5">
+                                    <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                        <Path x:Name="CustomerIconPath"
+                                              WidthRequest="14"
+                                              HeightRequest="14"
+                                              Fill="{StaticResource ErrorRed}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label Text="اسم العميل"
+                                               FontFamily="CairoBold"
+                                               FontSize="12"
+                                               TextColor="{StaticResource LightOnSurface}" />
+                                    </HorizontalStackLayout>
+
+                                    <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                            Stroke="{StaticResource LightOutlineVariant}"
+                                            StrokeThickness="1"
+                                            StrokeShape="RoundRectangle 10"
+                                            Padding="12,9">
+                                        <Label x:Name="CustomerNameLabel"
+                                               FontFamily="CairoBold"
+                                               FontSize="14"
+                                               TextColor="{StaticResource LightPrimary}" />
+                                    </Border>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <!-- مفتاح التبديل: فاتورة سريعة / فاتورة تفصيلية -->
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                <!-- فاتورة سريعة -->
+                                <Border x:Name="QuickModeButton"
+                                        Grid.Column="0"
+                                        BackgroundColor="{StaticResource ErrorRed}"
+                                        Stroke="{StaticResource ErrorRed}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 14"
+                                        HeightRequest="44">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnQuickModeTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="QuickModeIconPath"
+                                              WidthRequest="16"
+                                              HeightRequest="16"
+                                              Fill="{StaticResource White}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label x:Name="QuickModeLabel"
+                                               Text="فاتورة سريعة"
+                                               FontFamily="CairoBold"
+                                               FontSize="13"
+                                               TextColor="{StaticResource White}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+
+                                <!-- فاتورة تفصيلية -->
+                                <Border x:Name="DetailedModeButton"
+                                        Grid.Column="1"
+                                        BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                        Stroke="{StaticResource LightOutlineVariant}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 14"
+                                        HeightRequest="44">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnDetailedModeTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="DetailedModeIconPath"
+                                              WidthRequest="16"
+                                              HeightRequest="16"
+                                              Fill="{StaticResource LightOnSurface}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label x:Name="DetailedModeLabel"
+                                               Text="فاتورة تفصيلية"
+                                               FontFamily="CairoBold"
+                                               FontSize="13"
+                                               TextColor="{StaticResource LightOnSurface}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </Grid>
+
+                            <!-- قسم الفاتورة السريعة (حقل القيمة فقط) -->
+                            <Border x:Name="QuickAmountSection"
+                                    BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                    Stroke="{StaticResource LightOutlineVariant}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 16"
+                                    Padding="14">
+                                <VerticalStackLayout Spacing="6">
+                                    <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                        <Path x:Name="QuickAmountIconPath"
+                                              WidthRequest="15"
+                                              HeightRequest="15"
+                                              Fill="{StaticResource ErrorRed}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label Text="القيمة"
+                                               FontFamily="CairoBold"
+                                               FontSize="13"
+                                               TextColor="{StaticResource LightOnSurface}" />
+                                    </HorizontalStackLayout>
+
+                                    <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                            Stroke="{StaticResource LightOutlineVariant}"
+                                            StrokeThickness="1"
+                                            StrokeShape="RoundRectangle 12"
+                                            HeightRequest="46"
+                                            Padding="12,0">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Center">
+                                            <Entry x:Name="QuickAmountEntry"
+                                                   Grid.Column="0"
+                                                   HeightRequest="42"
+                                                   Keyboard="Numeric"
+                                                   Placeholder="0"
+                                                   PlaceholderColor="{StaticResource LightOutline}"
+                                                   TextColor="{StaticResource LightOnSurface}"
+                                                   FontFamily="CairoSemiBold"
+                                                   FontSize="15"
+                                                   BackgroundColor="Transparent"
+                                                   ReturnType="Next"
+                                                   HorizontalOptions="Fill"
+                                                   VerticalOptions="Center"
+                                                   VerticalTextAlignment="Center"
+                                                   TextChanged="OnNumericEntryTextChanged"
+                                                   Completed="OnQuickAmountCompleted" />
+
+                                            <Label Grid.Column="1"
+                                                   Text="ر.ي"
+                                                   FontFamily="CairoBold"
+                                                   FontSize="13"
+                                                   TextColor="{StaticResource ErrorRed}"
+                                                   VerticalOptions="Center" />
+                                        </Grid>
+                                    </Border>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <!-- قسم الفاتورة التفصيلية (إضافة صنف + جدول الأصناف) -->
+                            <VerticalStackLayout x:Name="DetailedSection"
+                                                 IsVisible="False"
+                                                 Spacing="12">
+
+                                <!-- بطاقة إضافة صنف -->
+                                <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                        Stroke="{StaticResource LightOutlineVariant}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 16"
+                                        Padding="14">
+                                    <VerticalStackLayout Spacing="10">
+                                        <Label Text="إضافة صنف"
+                                               FontFamily="CairoBold"
+                                               FontSize="14"
+                                               TextColor="{StaticResource ErrorRed}" />
+
+                                        <!-- اسم المنتج -->
+                                        <VerticalStackLayout Spacing="4">
+                                            <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                                <Path x:Name="ItemNameIconPath"
+                                                      WidthRequest="14"
+                                                      HeightRequest="14"
+                                                      Fill="{StaticResource ErrorRed}"
+                                                      Aspect="Uniform"
+                                                      VerticalOptions="Center" />
+                                                <Label Text="اسم المنتج"
+                                                       FontFamily="CairoBold"
+                                                       FontSize="12"
+                                                       TextColor="{StaticResource LightOnSurface}" />
+                                            </HorizontalStackLayout>
+
+                                            <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                    Stroke="{StaticResource LightOutlineVariant}"
+                                                    StrokeThickness="1"
+                                                    StrokeShape="RoundRectangle 12"
+                                                    HeightRequest="44"
+                                                    Padding="12,0">
+                                                <Entry x:Name="ItemNameEntry"
+                                                       HeightRequest="40"
+                                                       Placeholder="مثال: كابل شحن سريع"
+                                                       PlaceholderColor="{StaticResource LightOutline}"
+                                                       TextColor="{StaticResource LightOnSurface}"
+                                                       FontFamily="CairoRegular"
+                                                       FontSize="13"
+                                                       BackgroundColor="Transparent"
+                                                       ReturnType="Next"
+                                                       HorizontalOptions="Fill"
+                                                       VerticalOptions="Center"
+                                                       VerticalTextAlignment="Center"
+                                                       Completed="OnItemNameCompleted" />
+                                            </Border>
+                                        </VerticalStackLayout>
+
+                                        <!-- الكمية وسعر الصنف الواحد -->
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                            <!-- الكمية (الافتراضي 1) -->
+                                            <VerticalStackLayout Grid.Column="0" Spacing="4">
+                                                <Label Text="الكمية"
+                                                       FontFamily="CairoBold"
+                                                       FontSize="12"
+                                                       TextColor="{StaticResource LightOnSurface}" />
+                                                <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                        Stroke="{StaticResource LightOutlineVariant}"
+                                                        StrokeThickness="1"
+                                                        StrokeShape="RoundRectangle 12"
+                                                        HeightRequest="44"
+                                                        Padding="10,0">
+                                                    <Entry x:Name="ItemQuantityEntry"
+                                                           HeightRequest="40"
+                                                           Keyboard="Numeric"
+                                                           Text="1"
+                                                           TextColor="{StaticResource LightOnSurface}"
+                                                           FontFamily="CairoSemiBold"
+                                                           FontSize="14"
+                                                           BackgroundColor="Transparent"
+                                                           ReturnType="Next"
+                                                           HorizontalOptions="Fill"
+                                                           VerticalOptions="Center"
+                                                           VerticalTextAlignment="Center"
+                                                           Focused="OnNumericDefaultEntryFocused"
+                                                           Unfocused="OnQuantityEntryUnfocused"
+                                                           TextChanged="OnQuantityEntryTextChanged"
+                                                           Completed="OnItemQuantityCompleted" />
+                                                </Border>
+                                            </VerticalStackLayout>
+
+                                            <!-- سعر الصنف الواحد (الافتراضي 0) بالريال اليمني -->
+                                            <VerticalStackLayout Grid.Column="1" Spacing="4">
+                                                <Label Text="سعر الصنف الواحد"
+                                                       FontFamily="CairoBold"
+                                                       FontSize="12"
+                                                       TextColor="{StaticResource LightOnSurface}" />
+                                                <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                        Stroke="{StaticResource LightOutlineVariant}"
+                                                        StrokeThickness="1"
+                                                        StrokeShape="RoundRectangle 12"
+                                                        HeightRequest="44"
+                                                        Padding="10,0">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" VerticalOptions="Center">
+                                                        <Entry x:Name="ItemPriceEntry"
+                                                               Grid.Column="0"
+                                                               HeightRequest="40"
+                                                               Keyboard="Numeric"
+                                                               Text="0"
+                                                               TextColor="{StaticResource LightOnSurface}"
+                                                               FontFamily="CairoSemiBold"
+                                                               FontSize="14"
+                                                               BackgroundColor="Transparent"
+                                                               ReturnType="Done"
+                                                               HorizontalOptions="Fill"
+                                                               VerticalOptions="Center"
+                                                               VerticalTextAlignment="Center"
+                                                               Focused="OnNumericDefaultEntryFocused"
+                                                               Unfocused="OnPriceEntryUnfocused"
+                                                               TextChanged="OnNumericEntryTextChanged"
+                                                               Completed="OnItemPriceCompleted" />
+                                                        <Label Grid.Column="1"
+                                                               Text="ر.ي"
+                                                               FontFamily="CairoBold"
+                                                               FontSize="12"
+                                                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                                                               VerticalOptions="Center" />
+                                                    </Grid>
+                                                </Border>
+                                            </VerticalStackLayout>
+                                        </Grid>
+
+                                        <!-- رسالة تنبيه خاصة بإضافة الصنف (مثل: السعر صفر) -->
+                                        <Label x:Name="ItemErrorLabel"
+                                               FontFamily="CairoSemiBold"
+                                               FontSize="12"
+                                               TextColor="{StaticResource ErrorRed}"
+                                               IsVisible="False" />
+
+                                        <!-- زر إضافة الصنف إلى الجدول -->
+                                        <Border BackgroundColor="{StaticResource ErrorRedContainer}"
+                                                Stroke="{StaticResource ErrorRed}"
+                                                StrokeThickness="1"
+                                                StrokeShape="RoundRectangle 12"
+                                                HeightRequest="42">
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer Tapped="OnAddItemTapped" />
+                                            </Border.GestureRecognizers>
+                                            <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                                <Path x:Name="AddItemIconPath"
+                                                      WidthRequest="16"
+                                                      HeightRequest="16"
+                                                      Fill="{StaticResource ErrorRed}"
+                                                      Aspect="Uniform"
+                                                      VerticalOptions="Center" />
+                                                <Label Text="إضافة"
+                                                       FontFamily="CairoBold"
+                                                       FontSize="13"
+                                                       TextColor="{StaticResource ErrorRed}"
+                                                       VerticalOptions="Center" />
+                                            </HorizontalStackLayout>
+                                        </Border>
+                                    </VerticalStackLayout>
+                                </Border>
+
+                                <!-- جدول الأصناف المضافة مع أعمدة فاصلة واضحة -->
+                                <Border x:Name="ItemsTableBorder"
+                                        BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                        Stroke="{StaticResource LightOutlineVariant}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 16"
+                                        IsVisible="False">
+                                    <VerticalStackLayout Spacing="0">
+                                        <!-- ترويسة الجدول: المنتج | الكمية | السعر | الإجمالي | حذف -->
+                                        <Grid ColumnDefinitions="2.2*,1,0.85*,1,1*,1,1.1*,1,38"
+                                              BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                              Padding="8,8">
+                                            <Label Grid.Column="0" Text="المنتج" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" VerticalOptions="Center" />
+                                            <BoxView Grid.Column="1" Color="{StaticResource LightOutlineVariant}" WidthRequest="1" />
+                                            <Label Grid.Column="2" Text="الكمية" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                                            <BoxView Grid.Column="3" Color="{StaticResource LightOutlineVariant}" WidthRequest="1" />
+                                            <Label Grid.Column="4" Text="السعر" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                                            <BoxView Grid.Column="5" Color="{StaticResource LightOutlineVariant}" WidthRequest="1" />
+                                            <Label Grid.Column="6" Text="الإجمالي" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource LightOnSurfaceVariant}" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                                            <BoxView Grid.Column="7" Color="{StaticResource LightOutlineVariant}" WidthRequest="1" />
+                                            <Label Grid.Column="8" Text="حذف" FontFamily="CairoBold" FontSize="11" TextColor="{StaticResource ErrorRed}" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                                        </Grid>
+
+                                        <BoxView HeightRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                                        <!-- صفوف الأصناف تُبنى ديناميكيًا هنا -->
+                                        <VerticalStackLayout x:Name="ItemsRowsContainer" Spacing="0" />
+
+                                        <!-- شريط الإجمالي الكلي -->
+                                        <Grid ColumnDefinitions="*,Auto"
+                                              BackgroundColor="#FFF1F0"
+                                              Padding="12,10">
+                                            <Label Grid.Column="0"
+                                                   Text="الإجمالي الكلي"
+                                                   FontFamily="CairoBold"
+                                                   FontSize="13"
+                                                   TextColor="{StaticResource LightOnSurface}"
+                                                   VerticalOptions="Center" />
+                                            <Label x:Name="GrandTotalLabel"
+                                                   Grid.Column="1"
+                                                   Text="0 ر.ي"
+                                                   FontFamily="CairoExtraBold"
+                                                   FontSize="15"
+                                                   TextColor="{StaticResource ErrorRed}"
+                                                   VerticalOptions="Center" />
+                                        </Grid>
+                                    </VerticalStackLayout>
+                                </Border>
+
+                            </VerticalStackLayout>
+
+                            <!-- بطاقة الملاحظات (تظهر أسفل القيمة في السريعة، وأسفل الجدول في التفصيلية) -->
+                            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                    Stroke="{StaticResource LightOutlineVariant}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 16"
+                                    Padding="14">
+                                <VerticalStackLayout Spacing="6">
+                                    <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                                        <Path x:Name="NotesIconPath"
+                                              WidthRequest="15"
+                                              HeightRequest="15"
+                                              Fill="{StaticResource ErrorRed}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label Text="ملاحظات"
+                                               FontFamily="CairoBold"
+                                               FontSize="13"
+                                               TextColor="{StaticResource LightOnSurface}" />
+                                    </HorizontalStackLayout>
+
+                                    <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                            Stroke="{StaticResource LightOutlineVariant}"
+                                            StrokeThickness="1"
+                                            StrokeShape="RoundRectangle 12"
+                                            HeightRequest="46"
+                                            Padding="12,0">
+                                        <Entry x:Name="NotesEntry"
+                                               HeightRequest="42"
+                                               Placeholder="أضف تفاصيل إضافية أو وصفاً مختصراً للفاتورة..."
+                                               PlaceholderColor="{StaticResource LightOutline}"
+                                               TextColor="{StaticResource LightOnSurface}"
+                                               FontFamily="CairoRegular"
+                                               FontSize="13"
+                                               BackgroundColor="Transparent"
+                                               ReturnType="Done"
+                                               HorizontalOptions="Fill"
+                                               VerticalOptions="Center"
+                                               VerticalTextAlignment="Center"
+                                               Completed="OnNotesCompleted" />
+                                    </Border>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <!-- رسالة الخطأ العامة لحفظ الفاتورة -->
+                            <Label x:Name="ErrorLabel"
+                                   FontFamily="CairoSemiBold"
+                                   FontSize="12"
+                                   TextColor="{StaticResource ErrorRed}"
+                                   IsVisible="False" />
+
+                        </VerticalStackLayout>
+                    </ScrollView>
+
+                    <!-- 3. زر الحفظ ثابت أسفل النافذة المنبثقة -->
+                    <Border Grid.Row="2"
+                            BackgroundColor="{StaticResource ErrorRed}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 14"
+                            HeightRequest="48">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnSaveTapped" />
+                        </Border.GestureRecognizers>
+                        <HorizontalStackLayout Spacing="8" HorizontalOptions="Center" VerticalOptions="Center">
+                            <Path x:Name="SaveIconPath"
+                                  WidthRequest="18"
+                                  HeightRequest="18"
+                                  Fill="{StaticResource White}"
+                                  Aspect="Uniform"
+                                  VerticalOptions="Center" />
+                            <Label Text="حفظ"
+                                   FontFamily="CairoBold"
+                                   FontSize="15"
+                                   TextColor="{StaticResource White}"
+                                   VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Border>
+
+                </Grid>
+            </Border>
+
+        </Grid>
+
+    </Grid>
+</ContentView>

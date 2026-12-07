@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Debt_Aman_Project.Controls"
+             x:Class="Debt_Aman_Project.Pages.TransactionsPage"
+             FlowDirection="RightToLeft"
+             BackgroundColor="{StaticResource LightSurface}"
+             Shell.NavBarIsVisible="False">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- 1. كنترول الترويسة العلوية (معاد استخدامه من شاشة العملاء) -->
+        <controls:PageHeaderControl x:Name="HeaderControl" Grid.Row="0" />
+
+        <!-- 2. المحتوى الرئيسي: كنترول البحث + قائمة الحركات الموحّدة -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,*" Padding="16,16,16,0" RowSpacing="14">
+
+            <!-- كنترول شريط البحث (يبحث في قاعدة البيانات عند ضغط Enter أو أيقونة البحث) -->
+            <controls:SearchBarControl x:Name="TransactionsSearchControl"
+                                       Grid.Row="0"
+                                       SearchSubmitted="OnSearchSubmitted"
+                                       SearchCleared="OnSearchCleared" />
+
+            <!-- قائمة الحركات الموحّدة (20 حركة في كل دفعة) بدون شريط تمرير -->
+            <CollectionView x:Name="TransactionsCollectionView"
+                            Grid.Row="1"
+                            SelectionMode="None"
+                            VerticalScrollBarVisibility="Never"
+                            HorizontalScrollBarVisibility="Never"
+                            RemainingItemsThreshold="3"
+                            RemainingItemsThresholdReached="OnRemainingItemsThresholdReached">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="10" />
+                </CollectionView.ItemsLayout>
+
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Padding="24" Spacing="6">
+                        <Label Text="لا توجد حركات مسجلة حاليًا"
+                               FontFamily="CairoBold"
+                               FontSize="16"
+                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="أضف فاتورة أو سند قبض لأي عميل لتظهر هنا فورًا"
+                               FontFamily="CairoRegular"
+                               FontSize="13"
+                               TextColor="{StaticResource LightOutline}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
+
+                <CollectionView.Footer>
+                    <Grid HeightRequest="24" BackgroundColor="Transparent" />
+                </CollectionView.Footer>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <controls:TransactionCardControl
+                            BindingContextChanged="OnTransactionCardBindingContextChanged"
+                            CardClicked="OnTransactionCardClicked" />
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+        <!-- 3. شريط التنقل السفلي -->
+        <Border Grid.Row="2"
+                BackgroundColor="{StaticResource LightSurfaceLowest}"
+                Stroke="{StaticResource LightOutlineVariant}"
+                StrokeThickness="1"
+                Padding="8,10">
+            <Grid ColumnDefinitions="*,*,*">
+                <!-- تبويب العملاء -->
+                <VerticalStackLayout Grid.Column="0" Spacing="4" HorizontalOptions="Center">
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnClientsTabTapped" />
+                    </VerticalStackLayout.GestureRecognizers>
+                    <Path x:Name="ClientsTabIconPath"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          Fill="{StaticResource LightOnSurfaceVariant}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center" />
+                    <Label Text="العملاء"
+                           FontFamily="CairoSemiBold"
+                           FontSize="11"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <!-- تبويب الحركات (نشط) -->
+                <VerticalStackLayout Grid.Column="1" Spacing="4" HorizontalOptions="Center">
+                    <Path x:Name="TransactionsTabIconPath"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          Fill="{StaticResource BrandTeal}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center" />
+                    <Label Text="الحركات"
+                           FontFamily="CairoBold"
+                           FontSize="11"
+                           TextColor="{StaticResource BrandTeal}"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <!-- تبويب الإعدادات -->
+                <VerticalStackLayout Grid.Column="2" Spacing="4" HorizontalOptions="Center">
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnSettingsTabTapped" />
+                    </VerticalStackLayout.GestureRecognizers>
+                    <Path x:Name="SettingsTabIconPath"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          Fill="{StaticResource LightOnSurfaceVariant}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center" />
+                    <Label Text="الإعدادات"
+                           FontFamily="CairoSemiBold"
+                           FontSize="11"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- 4. طبقة كنترول تفاصيل سند القبض (تظهر عند الضغط على كرت سند قبض) -->
+        <controls:PaymentBondDetailsControl x:Name="PaymentBondDetailsOverlay"
+                                            Grid.Row="0"
+                                            Grid.RowSpan="3"
+                                            IsVisible="False"
+                                            WhatsAppClicked="OnBondDetailsWhatsAppClicked"
+                                            SmsClicked="OnBondDetailsSmsClicked"
+                                            DeleteClicked="OnBondDetailsDeleteClicked"
+                                            Closed="OnBondDetailsClosed" />
+
+        <!-- 5. طبقة كنترول تفاصيل الفاتورة (تظهر عند الضغط على كرت فاتورة) -->
+        <controls:InvoiceDetailsControl x:Name="InvoiceDetailsOverlay"
+                                        Grid.Row="0"
+                                        Grid.RowSpan="3"
+                                        IsVisible="False"
+                                        WhatsAppClicked="OnInvoiceDetailsWhatsAppClicked"
+                                        SmsClicked="OnInvoiceDetailsSmsClicked"
+                                        DeleteClicked="OnInvoiceDetailsDeleteClicked"
+                                        Closed="OnInvoiceDetailsClosed" />
+
+    </Grid>
+</ContentPage>

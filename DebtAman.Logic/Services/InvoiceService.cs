@@ -1,0 +1,319 @@
+using DebtAman.Data.Models;
+using DebtAman.Data.Repositories;
+using DebtAman.Logic.Constants;
+using DebtAman.Logic.Helpers;
+
+namespace DebtAman.Logic.Services;
+
+/// <summary>
+/// كلاس طبقة المنطق المسؤول عن قواعد العمل والحسابات والتحقق من بيانات الفواتير (السريعة والتفصيلية).
+/// يعتمد على InvoiceRepository فقط ولا يتعامل مع SQLite أو الواجهة مباشرة.
+/// </summary>
+public class InvoiceService
+{
+    // مرجع مستودع الفواتير المحقون عبر الـ Constructor.
+    private readonly InvoiceRepository _invoiceRepository;
+
+    // صيغة التاريخ والوقت القياسية المعتمدة في مخطط قاعدة البيانات.
+    private const string IsoDateTimeFormat = "yyyy-MM-ddTHH:mm:ss";
+
+    /// <summary>
+    /// يهيئ خدمة الفواتير بمستودع الفواتير.
+    /// </summary>
+    /// <param name="invoiceRepository">مستودع الفواتير في طبقة البيانات.</param>
+    public InvoiceService(InvoiceRepository invoiceRepository)
+    {
+        _invoiceRepository = invoiceRepository;
+    }
+
+    /// <summary>
+    /// يتحقق من بيانات الفاتورة السريعة ويولّد معرّفها ورقمها التسلسلي وتاريخها ثم يحفظها.
+    /// </summary>
+    /// <param name="invoice">بيانات الفاتورة السريعة (المبلغ والعميل والملاحظة).</param>
+    /// <returns>كائن الفاتورة بعد تجهيزه وحفظه.</returns>
+    public async Task<Invoice> AddQuickAsync(Invoice invoice)
+    {
+        // نتحقق من صحة العميل والمبلغ قبل الحفظ.
+        ValidateCommonInvoiceFields(invoice);
+        if (invoice.Total <= 0m)
+        {
+            throw new ArgumentException("يرجى إدخال مبلغ صحيح أكبر من صفر.", nameof(invoice));
+        }
+
+        // نجهّز المعرّف والرقم التسلسلي وتاريخ الإصدار ونحفظ الفاتورة السريعة.
+        await PrepareNewInvoiceMetadataAsync(invoice, isDetailed: false);
+        invoice.Items = null;
+        await _invoiceRepository.AddQuickAsync(invoice);
+        return invoice;
+    }
+
+    /// <summary>
+    /// يتحقق من الفاتورة التفصيلية وأصنافها ويحسب الإجمالي تلقائيًا من الأصناف ثم يحفظها.
+    /// </summary>
+    /// <param name="invoice">بيانات الفاتورة التفصيلية وبداخلها قائمة الأصناف.</param>
+    /// <returns>كائن الفاتورة بعد حساب الإجمالي وتجهيز الأصناف وحفظها.</returns>
+    public async Task<Invoice> AddDetailedAsync(Invoice invoice)
+    {
+        // نتحقق من العميل ووجود صنف واحد على الأقل.
+        ValidateCommonInvoiceFields(invoice);
+        if (invoice.Items is null || invoice.Items.Count == 0)
+        {
+            throw new ArgumentException("يرجى إضافة صنف واحد على الأقل للفاتورة التفصيلية.", nameof(invoice));
+        }
+
+        // نجهّز المعرّف والرقم التسلسلي والتاريخ ثم نجهّز الأصناف ونحسب الإجمالي.
+        await PrepareNewInvoiceMetadataAsync(invoice, isDetailed: true);
+        invoice.Total = ValidateAndCalculateItemsTotal(invoice.Id, invoice.Items);
+
+        // نحفظ الفاتورة التفصيلية مع أصنافها داخل معاملة واحدة.
+        await _invoiceRepository.AddDetailedAsync(invoice);
+        return invoice;
+    }
+
+    /// <summary>
+    /// يجلب فاتورة نشطة واحدة بمعرّفها مع أصنافها إذا كانت تفصيلية.
+    /// </summary>
+    public async Task<Invoice?> GetByIdWithItemsAsync(string invoiceId)
+    {
+        if (string.IsNullOrWhiteSpace(invoiceId))
+        {
+            throw new ArgumentException("معرّف الفاتورة مطلوب.", nameof(invoiceId));
+        }
+
+        return await _invoiceRepository.GetByIdWithItemsAsync(invoiceId.Trim());
+    }
+
+    /// <summary>
+    /// يجلب فواتير عميل محدد (الأحدث أولًا) مع دعم التصفح بالصفحات.
+    /// </summary>
+    public async Task<List<Invoice>> GetByCustomerIdAsync(
+        string customerId,
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize)
+    {
+        if (string.IsNullOrWhiteSpace(customerId))
+        {
+            throw new ArgumentException("معرّف العميل مطلوب.", nameof(customerId));
+        }
+
+        ValidatePaging(pageNumber, pageSize);
+        return await _invoiceRepository.GetByCustomerIdAsync(customerId.Trim(), pageNumber, pageSize);
+    }
+
+    /// <summary>
+    /// يجلب الفواتير غير المسدّدة بالكامل لعميل محدد (الأقدم أولًا لتوزيع سندات القبض).
+    /// </summary>
+    public async Task<List<Invoice>> GetUnpaidByCustomerIdAsync(string customerId)
+    {
+        if (string.IsNullOrWhiteSpace(customerId))
+        {
+            throw new ArgumentException("معرّف العميل مطلوب.", nameof(customerId));
+        }
+
+        return await _invoiceRepository.GetUnpaidByCustomerIdAsync(customerId.Trim());
+    }
+
+    /// <summary>
+    /// يبحث عن الفواتير بذكاء: برقم هاتف العميل إذا كان النص أرقامًا، أو باسم العميل في غير ذلك.
+    /// </summary>
+    public async Task<List<Invoice>> SearchAsync(
+        string query,
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize)
+    {
+        ValidatePaging(pageNumber, pageSize);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return new List<Invoice>();
+        }
+
+        string normalizedQuery = DigitNormalizer.NormalizeToEnglishDigits(query);
+        if (IsPhoneQuery(normalizedQuery))
+        {
+            return await _invoiceRepository.SearchByCustomerPhoneAsync(normalizedQuery, pageNumber, pageSize);
+        }
+
+        return await _invoiceRepository.SearchByCustomerNameAsync(query, pageNumber, pageSize);
+    }
+
+    /// <summary>
+    /// يحذف الفاتورة وأصنافها وتوزيعات السداد المرتبطة بها حذفًا ناعمًا.
+    /// </summary>
+    public async Task<bool> SoftDeleteAsync(string invoiceId)
+    {
+        if (string.IsNullOrWhiteSpace(invoiceId))
+        {
+            throw new ArgumentException("معرّف الفاتورة مطلوب لإتمام الحذف.", nameof(invoiceId));
+        }
+
+        return await _invoiceRepository.SoftDeleteAsync(invoiceId.Trim());
+    }
+
+    /// <summary>
+    /// يرجع ملخصًا مختصرًا لمنتجات كل فاتورة تفصيلية لعميل محدد بصيغة «المنتج (السعر*الكمية=الإجمالي)، ...».
+    /// </summary>
+    public async Task<Dictionary<string, string>> GetDetailedItemsSummaryByCustomerAsync(string customerId)
+    {
+        if (string.IsNullOrWhiteSpace(customerId))
+        {
+            return new Dictionary<string, string>();
+        }
+
+        var groupedItems = await _invoiceRepository.GetItemsByCustomerIdAsync(customerId.Trim());
+        var summaries = new Dictionary<string, string>(groupedItems.Count, StringComparer.Ordinal);
+
+        foreach (var pair in groupedItems)
+        {
+            summaries[pair.Key] = string.Join("، ", pair.Value.Select(it =>
+            {
+                decimal lineTotal = Math.Round(it.UnitPrice * it.Quantity, 0, MidpointRounding.AwayFromZero);
+                return $"{it.ItemName} ({it.UnitPrice:N0}*{it.Quantity:0.##}={lineTotal:N0})";
+            }));
+        }
+
+        return summaries;
+    }
+
+    /// <summary>
+    /// يبني رسالة عربية واضحة لتفاصيل الفاتورة (سريعة أو تفصيلية مع أصنافها) لإرسالها عبر واتساب أو SMS.
+    /// </summary>
+    public string BuildInvoiceMessage(TransactionItem transaction, List<InvoiceItem>? items, string storeName)
+    {
+        string safeStoreName = string.IsNullOrWhiteSpace(storeName) ? "أمان الديون" : storeName.Trim();
+        string dateText = transaction.IssueDate.Length >= 10 ? transaction.IssueDate[..10] : transaction.IssueDate;
+        decimal remaining = Math.Max(0m, transaction.Amount - transaction.SettledAmount);
+
+        var lines = new List<string>
+        {
+            $"مرحباً {transaction.CustomerName}، معك متجر {safeStoreName}.",
+            $"فاتورة رقم #INV-{transaction.Number} بتاريخ {dateText}",
+            $"الإجمالي: {transaction.Amount:N0} ر.ي | المدفوع: {transaction.SettledAmount:N0} ر.ي | المتبقي: {remaining:N0} ر.ي"
+        };
+
+        if (items is { Count: > 0 })
+        {
+            lines.Add("الأصناف:");
+            foreach (InvoiceItem item in items)
+            {
+                decimal lineTotal = Math.Round(item.Quantity * item.UnitPrice, 0, MidpointRounding.AwayFromZero);
+                lines.Add($"- {item.ItemName} ({item.Quantity:0.##} × {item.UnitPrice:N0} = {lineTotal:N0} ر.ي)");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(transaction.Notes))
+        {
+            lines.Add($"ملاحظة: {transaction.Notes.Trim()}");
+        }
+
+        lines.Add("شكراً لتعاملكم معنا.");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// يجهّز المعرّف الفريد والرقم التسلسلي وتاريخ الإصدار ونظافة الملاحظات للفاتورة الجديدة.
+    /// </summary>
+    private async Task PrepareNewInvoiceMetadataAsync(Invoice invoice, bool isDetailed)
+    {
+        invoice.Id = Guid.NewGuid().ToString();
+        invoice.InvoiceNumber = await _invoiceRepository.GetNextInvoiceNumberAsync();
+        invoice.CustomerId = invoice.CustomerId.Trim();
+        invoice.Notes = string.IsNullOrWhiteSpace(invoice.Notes) ? null : invoice.Notes.Trim();
+        invoice.IsDetailed = isDetailed;
+        invoice.IsDeleted = false;
+        invoice.PaidAmount = 0m;
+        invoice.IssueDate = string.IsNullOrWhiteSpace(invoice.IssueDate)
+            ? DateTime.Now.ToString(IsoDateTimeFormat)
+            : invoice.IssueDate.Trim();
+    }
+
+    /// <summary>
+    /// يتحقق من كل صنف ويجهّز معرّفه ثم يحسب إجمالي الفاتورة بالريال اليمني الصحيح.
+    /// </summary>
+    private static decimal ValidateAndCalculateItemsTotal(string invoiceId, List<InvoiceItem> items)
+    {
+        decimal total = 0m;
+        foreach (InvoiceItem item in items)
+        {
+            ValidateAndPrepareItem(invoiceId, item);
+            total += item.Quantity * item.UnitPrice;
+        }
+
+        // نقرّب الإجمالي لأقرب ريال يمني صحيح مطابق لتخزين INTEGER في SQLite.
+        return Math.Round(total, 0, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// يتحقق من صحة صنف واحد ويجهّز معرّفه وربطه بالفاتورة.
+    /// </summary>
+    private static void ValidateAndPrepareItem(string invoiceId, InvoiceItem item)
+    {
+        if (string.IsNullOrWhiteSpace(item.ItemName))
+        {
+            throw new ArgumentException("يرجى إدخال اسم كل صنف في الفاتورة.", nameof(item));
+        }
+
+        if (item.Quantity <= 0m)
+        {
+            throw new ArgumentException($"كمية الصنف «{item.ItemName}» يجب أن تكون أكبر من صفر.", nameof(item));
+        }
+
+        if (item.UnitPrice <= 0m)
+        {
+            throw new ArgumentException($"سعر الصنف «{item.ItemName}» يجب أن يكون أكبر من صفر.", nameof(item));
+        }
+
+        item.Id = Guid.NewGuid().ToString();
+        item.InvoiceId = invoiceId;
+        item.ItemName = item.ItemName.Trim();
+        item.IsDeleted = false;
+    }
+
+    /// <summary>
+    /// يتحقق من وجود كائن الفاتورة ومعرّف العميل.
+    /// </summary>
+    private static void ValidateCommonInvoiceFields(Invoice invoice)
+    {
+        if (invoice is null)
+        {
+            throw new ArgumentNullException(nameof(invoice), "بيانات الفاتورة مطلوبة.");
+        }
+
+        if (string.IsNullOrWhiteSpace(invoice.CustomerId))
+        {
+            throw new ArgumentException("يرجى اختيار العميل قبل حفظ الفاتورة.", nameof(invoice));
+        }
+    }
+
+    /// <summary>
+    /// يتحقق أن رقم الصفحة وحجمها ضمن النطاق المسموح به.
+    /// </summary>
+    private static void ValidatePaging(int pageNumber, int pageSize)
+    {
+        if (pageNumber < PagingConstants.FirstPageNumber)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageNumber), "رقم الصفحة يجب أن يكون 1 أو أكبر.");
+        }
+
+        if (pageSize < PagingConstants.FirstPageNumber || pageSize > PagingConstants.MaxPageSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageSize), "عدد العناصر في الصفحة خارج النطاق المسموح.");
+        }
+    }
+
+    /// <summary>
+    /// يتحقق هل نص البحث يمثّل رقم هاتف (أرقام ومسافات أو علامة + فقط).
+    /// </summary>
+    private static bool IsPhoneQuery(string query)
+    {
+        foreach (char character in query.Trim())
+        {
+            bool isAllowed = char.IsDigit(character) || character == ' ' || character == '-' || character == '+';
+            if (!isAllowed)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
