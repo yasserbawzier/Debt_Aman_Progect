@@ -14,12 +14,20 @@ public class SqliteConnectionFactory
     // أوامر SQLite لتجهيز كل اتصال للعمل بأمان وسرعة على الجوالات:
     // 1) foreign_keys: حماية علاقات الجداول.
     // 2) busy_timeout: الانتظار حتى 5 ثوانٍ بدل الانهيار لو كانت القاعدة مشغولة.
-    // 3) journal_mode = WAL: حماية البيانات عند إغلاق الجوال فجأة وتسريع القراءة مع الكتابة.
-    private const string ConfigureConnectionSql = """
+    // ملاحظة أداء: وضع WAL ثابت داخل ملف القاعدة، لذلك ننفّذه مرة واحدة فقط عند أول اتصال لتسريع التنقل بين الصفحات.
+    private const string ConfigurePerConnectionSql = """
+        PRAGMA foreign_keys = ON;
+        PRAGMA busy_timeout = 5000;
+        """;
+
+    private const string ConfigureFirstConnectionSql = """
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
         PRAGMA journal_mode = WAL;
         """;
+
+    // علم يضمن تنفيذ PRAGMA journal_mode = WAL مرة واحدة فقط في الجلسة.
+    private int _walConfigured;
 
     /// <summary>
     /// يهيئ كلاس الربط بمسار ملف قاعدة البيانات المحلية.
@@ -67,16 +75,16 @@ public class SqliteConnectionFactory
     }
 
     /// <summary>
-    /// يطبّق إعدادات SQLite المناسبة لتطبيقات الجوال (العلاقات، مهلة الانتظار، ووضع WAL).
+    /// يطبّق إعدادات SQLite المناسبة لتطبيقات الجوال (العلاقات ومهلة الانتظار، ووضع WAL في أول اتصال فقط).
     /// </summary>
     /// <param name="connection">اتصال SQLite المفتوح حاليًا.</param>
-    private static async Task ConfigureConnectionAsync(SqliteConnection connection)
+    private async Task ConfigureConnectionAsync(SqliteConnection connection)
     {
+        bool isFirstConnection = Interlocked.Exchange(ref _walConfigured, 1) == 0;
+
         // ننشئ أمرًا لتنفيذ جمل PRAGMA على الاتصال الحالي.
         await using var command = connection.CreateCommand();
-
-        // نضع نص أوامر تجهيز الاتصال.
-        command.CommandText = ConfigureConnectionSql;
+        command.CommandText = isFirstConnection ? ConfigureFirstConnectionSql : ConfigurePerConnectionSql;
 
         // ننفّذ الأوامر بشكل غير متزامن.
         await command.ExecuteNonQueryAsync();

@@ -91,6 +91,7 @@ public static class MauiProgram
         services.AddSingleton<CloudSyncService>();
         services.AddSingleton<MessageTemplateService>();
         services.AddSingleton<StatementPdfService>();
+        services.AddSingleton<AllDebtsReportPdfService>();
 
         // نسجّل الصفحات ليتم حقن خدمات طبقة المنطق فيها تلقائيًا عبر الـ Constructor.
         services.AddTransient<LoginPage>();

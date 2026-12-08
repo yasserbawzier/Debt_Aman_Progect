@@ -114,7 +114,7 @@ public partial class AddEditCustomerControl : ContentView
         // نقرأ قيمة الحد الائتماني، وإذا كان الحقل فارغًا نعتبرها 0.
         if (!TryParseCreditLimit(out decimal creditLimit))
         {
-            ShowError("يرجى إدخال رقم صحيح في حقل الحد الائتماني.");
+            ShowError("يرجى إدخال رقم صحيح في حقل سقف الدين.");
             CreditLimitEntry.Focus();
             return false;
         }
@@ -195,7 +195,7 @@ public partial class AddEditCustomerControl : ContentView
     {
         Mode = CustomerFormMode.Edit;
         PopupTitleLabel.Text = "تعديل العميل";
-        PopupSubtitleLabel.Text = "تحديث بيانات العميل والحد الائتماني";
+        PopupSubtitleLabel.Text = "تحديث بيانات العميل وسقف الدين";
         HeroTitleLabel.Text = customer.Name;
         SaveButtonLabel.Text = "حفظ التعديلات";
         HeroIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Edit");

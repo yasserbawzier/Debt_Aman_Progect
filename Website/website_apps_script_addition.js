@@ -1,16 +1,16 @@
 // ============================================================================
-// سكربت الموقع الرسمي المستقل لشيت Website (SiteSettings + Reviews)
-// الصق هذا الكود بالكامل في ملف Apps Script الخاص بشيت Website ثم اعمل Deploy
-// عند تعديل السكربت لاحقًا، حدّث النشر الحالي إلى إصدار جديد حتى يعمل doGet المحدث.
+// سكربت الموقع الرسمي المستقل لشيت Website (SiteSettings + Reviews + FAQ)
+// الصق هذا الكود بالكامل في ملف Apps Script الخاص بشيت Website ثم اعمل Deploy (New version)
 // ============================================================================
 
 const SITE_SETTINGS_SHEET_NAME = "SiteSettings";
 const REVIEWS_SHEET_NAME = "Reviews";
+const FAQ_SHEET_NAME = "FAQ";
 
 // يجب أن يوفر سكربت الاشتراكات GET action=getStoreCount ويعيد العدد الإجمالي فقط.
 const SUBSCRIPTIONS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwPUA6QDjDynnMJtdZ2m_G5fezP3jydQ6dsBMqtDt-IMfdLIzXm6yynKkeipIYJOGIjHw/exec";
 
-// استقبال طلبات GET من الموقع لجلب الإعدادات والأسعار وعدد المستخدمين والآراء المعتمدة
+// استقبال طلبات GET من الموقع لجلب الإعدادات والأسعار وعدد المستخدمين والآراء والأسئلة الشائعة
 function doGet(e) {
   try {
     const action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : "getSiteData";
@@ -42,12 +42,13 @@ function doPost(e) {
   }
 }
 
-// جلب بيانات الموقع من أوراق SiteSettings و Reviews
+// جلب بيانات الموقع من أوراق SiteSettings و Reviews و FAQ
 function handleGetSiteData() {
   const settingsSheet = getOrCreateSiteSettingsSheet();
   const reviewsSheet = getOrCreateReviewsSheet();
+  const faqSheet = getOrCreateFaqSheet();
 
-  // قراءة إعدادات الموقع (العمود A: المفتاح، العمود B: القيمة)
+  // 1. قراءة إعدادات الموقع (العمود A: المفتاح، العمود B: القيمة)
   const settingsRows = settingsSheet.getDataRange().getValues();
   const settings = {};
   for (let i = 1; i < settingsRows.length; i++) {
@@ -58,7 +59,7 @@ function handleGetSiteData() {
     }
   }
 
-  // نقرأ العدد الحقيقي من سكربت الاشتراكات؛ إذا تعذّر الجلب سيرسل null للموقع.
+  // 2. قراءة العدد الحقيقي من سكربت الاشتراكات؛ إذا تعذّر الجلب سيرسل null للموقع.
   let usersCount = null;
   try {
     usersCount = fetchSubscriptionsCount();
@@ -66,7 +67,7 @@ function handleGetSiteData() {
     console.error("تعذّر جلب عدد المتاجر من شيت الاشتراكات:", err);
   }
 
-  // قراءة الآراء المعتمدة فقط (العمود F: Approved يساوي TRUE أو نعم أو 1)
+  // 3. قراءة الآراء المعتمدة فقط (العمود F: Approved يساوي TRUE أو نعم أو 1)
   const reviewRows = reviewsSheet.getDataRange().getValues();
   const reviews = [];
   for (let i = 1; i < reviewRows.length; i++) {
@@ -82,15 +83,34 @@ function handleGetSiteData() {
       comment: String(reviewRows[i][4] || "").trim()
     });
   }
-
-  // عرض أحدث الآراء أولاً (حتى 9 آراء)
   reviews.reverse();
+
+  // 4. قراءة الأسئلة الشائعة المفعّلة (العمود A: السؤال، B: الإجابة، C: الترتيب، D: Active)
+  const faqRows = faqSheet.getDataRange().getValues();
+  const faqs = [];
+  for (let i = 1; i < faqRows.length; i++) {
+    const question = String(faqRows[i][0] || "").trim();
+    const answer = String(faqRows[i][1] || "").trim();
+    const orderVal = Number(faqRows[i][2]);
+    const activeRaw = String(faqRows[i][3] || "true").trim().toLowerCase();
+    const isActive = activeRaw === "true" || activeRaw === "نعم" || activeRaw === "yes" || activeRaw === "1";
+
+    if (!question || !answer || !isActive) continue;
+
+    faqs.push({
+      question: question,
+      answer: answer,
+      order: Number.isFinite(orderVal) ? orderVal : i
+    });
+  }
+  faqs.sort((a, b) => a.order - b.order);
 
   return jsonResponse({
     ok: true,
     usersCount: usersCount,
     settings: settings,
-    reviews: reviews.slice(0, 9)
+    reviews: reviews.slice(0, 16),
+    faqs: faqs
   });
 }
 
@@ -138,10 +158,8 @@ function getOrCreateSiteSettingsSheet() {
     sheet = ss.insertSheet(SITE_SETTINGS_SHEET_NAME);
     sheet.appendRow(["Key", "Value", "الوصف (للتوضيح فقط)"]);
     sheet.appendRow(["appVersion", "v1.0", "إصدار التطبيق الظاهر في الموقع"]);
-    sheet.appendRow(["apkDownloadUrl", "https://drive.google.com/file/d/17CKkR7-istvScR6H4i5HZ-iCefwqkZsd/view?usp=drive_link", "رابط التحميل المباشر لملف APK (من GitHub Releases أو Google Drive)"]);
+    sheet.appendRow(["apkDownloadUrl", "https://github.com/yasserbawzier/debt-aman-releases/releases/latest/download/debtaman.apk", "رابط التحميل المباشر لملف APK من GitHub Releases"]);
     sheet.appendRow(["whatsappPhone", "967736664065", "رقم واتساب الدعم والاشتراكات بالصيغة الدولية"]);
-    sheet.appendRow(["usersCount", "50", "عدد المستخدمين الظاهر في الموقع (يُستخدم إذا لم يُربط بشيت Subscriptions)"]);
-    sheet.appendRow(["baseUsersOffset", "0", "رقم اختياري يُضاف فوق عدد Subscriptions عند الربط"]);
     sheet.appendRow(["monthlyYER", "2,500", "سعر الباقة الشهرية بالريال اليمني"]);
     sheet.appendRow(["yearlyYER", "25,000", "سعر الباقة السنوية بالريال اليمني"]);
     sheet.appendRow(["monthlySAR", "15", "سعر الباقة الشهرية بالريال السعودي"]);
@@ -160,7 +178,23 @@ function getOrCreateReviewsSheet() {
   if (!sheet) {
     sheet = ss.insertSheet(REVIEWS_SHEET_NAME);
     sheet.appendRow(["Date", "Name", "Store", "Rating", "Comment", "Approved"]);
-    sheet.appendRow([formatDateTime(new Date()), "أبو محمد الصالح", "بقالة الأمان", 5, "تطبيق ممتاز جدًا وريّحني من الدفتر الورقي، والأجمل أنه يشتغل بدون إنترنت.", true]);
+    sheet.appendRow([formatDateTime(new Date()), "أبو محمد الصالح", "بقالة الأمان", 5, "تطبيق ممتاز جدًا وريّحني من الدفتر الورقي، والأجمل أنه يشتغل بدون إنترنت وكشف الحساب PDF يطلع مرتب.", true]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+// إنشاء ورقة FAQ تلقائيًا لإدارة الأسئلة الشائعة من Google Sheets مباشرة
+function getOrCreateFaqSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(FAQ_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(FAQ_SHEET_NAME);
+    sheet.appendRow(["Question", "Answer", "Order", "Active"]);
+    sheet.appendRow(["هل يعمل التطبيق بدون اتصال بالإنترنت؟", "نعم، يعمل التطبيق أوفلاين بنسبة 95% في كافة عملياتك اليومية (إضافة العملاء، الفواتير، سندات القبض، وكشوفات الحساب PDF). تحتاج الإنترنت فقط عند تسجيل حسابك لأول مرة وعند المزامنة والنسخ الاحتياطي السحابي.", 1, true]);
+    sheet.appendRow(["كيف أثبّت التطبيق على جوالي الأندرويد؟", "اضغط على زر «تحميل مباشر للأندرويد» لينزل ملف debtaman.apk مباشرة في تنزيلات المتصفح، ثم افتحه واسمح بالتثبيت من هذا المصدر، وخلال ثوانٍ يكون التطبيق جاهزًا للعمل.", 2, true]);
+    sheet.appendRow(["كيف تعمل الفترة التجريبية المجانية والباقات؟", "تحصل فور التسجيل على 30 يومًا مجانًا بكامل الميزات دون قيود وبدون بطاقة بنكية. بعدها يمكنك اختيار الاشتراك الشهري أو السنوي بالعملة التي تناسبك (ريال يمني، ريال سعودي، أو دولار).", 3, true]);
+    sheet.appendRow(["ماذا يحدث لبياناتي إذا غيّرت جوالي أو ضاع؟", "بفضل النسخ الاحتياطي السحابي التلقائي والمحلي، تبقى كافة بيانات عملائك وفواتيرك محفوظة بأمان ويمكنك استعادتها بسهولة على جهازك الجديد.", 4, true]);
     sheet.setFrozenRows(1);
   }
   return sheet;

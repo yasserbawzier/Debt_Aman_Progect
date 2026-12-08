@@ -20,22 +20,25 @@
         ContentTemplate="{DataTemplate pages:RegisterPage}"
         Route="RegisterPage" />
 
-    <!-- الشاشة الرئيسية بعد الدخول: شاشة العملاء -->
-    <ShellContent
-        Title="العملاء"
-        ContentTemplate="{DataTemplate pages:ClientsPage}"
-        Route="ClientsPage" />
+    <!-- التبويبات الرئيسية الثلاثة داخل TabBar واحد ليبقيها أندرويد جاهزة في الذاكرة دون إعادة بناء عند التنقل -->
+    <TabBar>
+        <!-- الشاشة الرئيسية بعد الدخول: شاشة العملاء -->
+        <ShellContent
+            Title="العملاء"
+            ContentTemplate="{DataTemplate pages:ClientsPage}"
+            Route="ClientsPage" />
 
-    <!-- شاشة الحركات الموحّدة (الفواتير وسندات القبض) -->
-    <ShellContent
-        Title="الحركات"
-        ContentTemplate="{DataTemplate pages:TransactionsPage}"
-        Route="TransactionsPage" />
+        <!-- شاشة الحركات الموحّدة (الفواتير وسندات القبض) -->
+        <ShellContent
+            Title="الحركات"
+            ContentTemplate="{DataTemplate pages:TransactionsPage}"
+            Route="TransactionsPage" />
 
-    <!-- شاشة الإعدادات وملف المتجر وقوالب الرسائل -->
-    <ShellContent
-        Title="الإعدادات"
-        ContentTemplate="{DataTemplate pages:SettingsPage}"
-        Route="SettingsPage" />
+        <!-- شاشة الإعدادات وملف المتجر وقوالب الرسائل -->
+        <ShellContent
+            Title="الإعدادات"
+            ContentTemplate="{DataTemplate pages:SettingsPage}"
+            Route="SettingsPage" />
+    </TabBar>
 
 </Shell>

@@ -14,6 +14,11 @@ public class StatementPdfService
 {
     private const string CurrencySuffix = "ر.ي";
 
+    // بيانات الترويج والتواصل الخاصة بالتطبيق في رأس كشف الحساب (الرابط، رقم التواصل، ومسار باركود QR متجهي).
+    private const string AppWebsiteUrl = "https://debtaman.com/";
+    private const string AppContactPhone = "736664065";
+    private const string AppWebsiteQrPath = "M0,0 h7 v1 h-7 zM10,0 h2 v1 h-2 zM14,0 h2 v1 h-2 zM18,0 h7 v1 h-7 zM0,1 h1 v1 h-1 zM6,1 h1 v1 h-1 zM8,1 h1 v1 h-1 zM12,1 h1 v1 h-1 zM15,1 h1 v1 h-1 zM18,1 h1 v1 h-1 zM24,1 h1 v1 h-1 zM0,2 h1 v1 h-1 zM2,2 h3 v1 h-3 zM6,2 h1 v1 h-1 zM9,2 h1 v1 h-1 zM11,2 h1 v1 h-1 zM15,2 h1 v1 h-1 zM18,2 h1 v1 h-1 zM20,2 h3 v1 h-3 zM24,2 h1 v1 h-1 zM0,3 h1 v1 h-1 zM2,3 h3 v1 h-3 zM6,3 h1 v1 h-1 zM9,3 h3 v1 h-3 zM14,3 h1 v1 h-1 zM18,3 h1 v1 h-1 zM20,3 h3 v1 h-3 zM24,3 h1 v1 h-1 zM0,4 h1 v1 h-1 zM2,4 h3 v1 h-3 zM6,4 h1 v1 h-1 zM8,4 h1 v1 h-1 zM11,4 h1 v1 h-1 zM13,4 h4 v1 h-4 zM18,4 h1 v1 h-1 zM20,4 h3 v1 h-3 zM24,4 h1 v1 h-1 zM0,5 h1 v1 h-1 zM6,5 h1 v1 h-1 zM9,5 h2 v1 h-2 zM12,5 h1 v1 h-1 zM14,5 h2 v1 h-2 zM18,5 h1 v1 h-1 zM24,5 h1 v1 h-1 zM0,6 h7 v1 h-7 zM8,6 h1 v1 h-1 zM10,6 h1 v1 h-1 zM12,6 h1 v1 h-1 zM14,6 h1 v1 h-1 zM16,6 h1 v1 h-1 zM18,6 h7 v1 h-7 zM9,7 h2 v1 h-2 zM13,7 h2 v1 h-2 zM16,7 h1 v1 h-1 zM0,8 h1 v1 h-1 zM2,8 h1 v1 h-1 zM4,8 h1 v1 h-1 zM6,8 h1 v1 h-1 zM12,8 h2 v1 h-2 zM15,8 h2 v1 h-2 zM20,8 h1 v1 h-1 zM23,8 h1 v1 h-1 zM0,9 h1 v1 h-1 zM3,9 h1 v1 h-1 zM5,9 h1 v1 h-1 zM9,9 h1 v1 h-1 zM11,9 h2 v1 h-2 zM16,9 h3 v1 h-3 zM24,9 h1 v1 h-1 zM5,10 h2 v1 h-2 zM9,10 h4 v1 h-4 zM17,10 h2 v1 h-2 zM20,10 h1 v1 h-1 zM22,10 h3 v1 h-3 zM0,11 h1 v1 h-1 zM4,11 h2 v1 h-2 zM7,11 h2 v1 h-2 zM12,11 h4 v1 h-4 zM23,11 h1 v1 h-1 zM0,12 h2 v1 h-2 zM3,12 h1 v1 h-1 zM5,12 h2 v1 h-2 zM8,12 h1 v1 h-1 zM12,12 h3 v1 h-3 zM16,12 h3 v1 h-3 zM21,12 h1 v1 h-1 zM23,12 h2 v1 h-2 zM2,13 h1 v1 h-1 zM8,13 h1 v1 h-1 zM10,13 h3 v1 h-3 zM16,13 h3 v1 h-3 zM21,13 h1 v1 h-1 zM24,13 h1 v1 h-1 zM0,14 h1 v1 h-1 zM2,14 h1 v1 h-1 zM5,14 h3 v1 h-3 zM9,14 h5 v1 h-5 zM18,14 h2 v1 h-2 zM22,14 h3 v1 h-3 zM1,15 h1 v1 h-1 zM4,15 h2 v1 h-2 zM7,15 h3 v1 h-3 zM12,15 h7 v1 h-7 zM20,15 h1 v1 h-1 zM23,15 h1 v1 h-1 zM0,16 h1 v1 h-1 zM2,16 h3 v1 h-3 zM6,16 h3 v1 h-3 zM10,16 h2 v1 h-2 zM14,16 h8 v1 h-8 zM8,17 h2 v1 h-2 zM11,17 h1 v1 h-1 zM15,17 h2 v1 h-2 zM20,17 h2 v1 h-2 zM23,17 h2 v1 h-2 zM0,18 h7 v1 h-7 zM13,18 h1 v1 h-1 zM15,18 h2 v1 h-2 zM18,18 h1 v1 h-1 zM20,18 h2 v1 h-2 zM23,18 h2 v1 h-2 zM0,19 h1 v1 h-1 zM6,19 h1 v1 h-1 zM10,19 h2 v1 h-2 zM16,19 h1 v1 h-1 zM20,19 h2 v1 h-2 zM0,20 h1 v1 h-1 zM2,20 h3 v1 h-3 zM6,20 h1 v1 h-1 zM8,20 h1 v1 h-1 zM10,20 h1 v1 h-1 zM12,20 h1 v1 h-1 zM16,20 h6 v1 h-6 zM23,20 h2 v1 h-2 zM0,21 h1 v1 h-1 zM2,21 h3 v1 h-3 zM6,21 h1 v1 h-1 zM11,21 h3 v1 h-3 zM19,21 h4 v1 h-4 zM0,22 h1 v1 h-1 zM2,22 h3 v1 h-3 zM6,22 h1 v1 h-1 zM8,22 h1 v1 h-1 zM10,22 h3 v1 h-3 zM14,22 h1 v1 h-1 zM16,22 h2 v1 h-2 zM20,22 h1 v1 h-1 zM24,22 h1 v1 h-1 zM0,23 h1 v1 h-1 zM6,23 h1 v1 h-1 zM9,23 h1 v1 h-1 zM12,23 h5 v1 h-5 zM20,23 h2 v1 h-2 zM23,23 h1 v1 h-1 zM0,24 h7 v1 h-7 zM8,24 h2 v1 h-2 zM11,24 h1 v1 h-1 zM14,24 h3 v1 h-3 zM18,24 h2 v1 h-2 zM23,24 h2 v1 h-2 z";
+
     // عدد الصفوف المحسوب بدقة لكل صفحة A4 لضمان عدم قص أي صف أو خروج الملخص عن الصفحة.
     private const int MaxRowsSinglePageWithSummary = 11;
     private const int MaxRowsFirstPageNoSummary = 12;
@@ -162,6 +167,15 @@ public class StatementPdfService
         {
             sb.AppendLine($"        <div class=\"store-phone\">رقم التواصل: {Escape(data.StorePhone)}</div>");
         }
+        sb.AppendLine("      </div>");
+
+        sb.AppendLine("      <div class=\"app-promo-box\">");
+        sb.AppendLine($"        <svg class=\"app-qr-svg\" viewBox=\"-2 -2 29 29\" shape-rendering=\"crispEdges\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"-2\" y=\"-2\" width=\"29\" height=\"29\" fill=\"#FFFFFF\"/><path d=\"{AppWebsiteQrPath}\" fill=\"#001D37\"/></svg>");
+        sb.AppendLine("        <div class=\"app-promo-text\">");
+        sb.AppendLine("          <div class=\"app-promo-title\">حمّل التطبيق</div>");
+        sb.AppendLine($"          <div class=\"app-promo-meta\">للتواصل: <span class=\"ltr-inline\">{AppContactPhone}</span></div>");
+        sb.AppendLine($"          <div class=\"app-promo-link\">{AppWebsiteUrl}</div>");
+        sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
 
         sb.AppendLine("      <div class=\"brand-box\">");
@@ -334,26 +348,50 @@ public class StatementPdfService
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
+                gap: 10px;
                 padding-bottom: 10px;
                 border-bottom: 1.5px solid #001D37;
             }
-            .store-info { text-align: right; }
+            .store-info { flex: 1; min-width: 0; text-align: right; }
             .store-caption { font-size: 10.5px; color: #64748B; }
-            .store-name { font-size: 19px; font-weight: 700; color: #001D37; margin: 1px 0 4px; }
+            .store-name { font-size: 18px; font-weight: 700; color: #001D37; margin: 1px 0 4px; }
             .store-phone {
                 display: inline-block;
                 background: #F1F5F9;
                 color: #0F172A;
-                font-size: 10.5px;
+                font-size: 10px;
                 font-weight: 700;
-                padding: 2px 10px;
+                padding: 2px 9px;
                 border-radius: 999px;
                 direction: ltr;
             }
-            .brand-box { display: flex; align-items: center; gap: 10px; text-align: left; }
-            .brand-title { font-size: 21px; font-weight: 700; color: #001D37; }
-            .brand-sub { font-size: 10.5px; color: #64748B; }
-            .brand-logo { width: 46px; height: 46px; border-radius: 12px; object-fit: cover; }
+            .app-promo-box {
+                display: flex;
+                align-items: center;
+                gap: 7px;
+                background: #F8FAFC;
+                border: 1px solid #DCE2EA;
+                border-radius: 10px;
+                padding: 4px 8px;
+                flex-shrink: 0;
+            }
+            .app-qr-svg {
+                width: 48px;
+                height: 48px;
+                display: block;
+                border-radius: 4px;
+                border: 1px solid #E2E8F0;
+                flex-shrink: 0;
+            }
+            .app-promo-text { text-align: right; line-height: 1.3; }
+            .app-promo-title { font-size: 10px; font-weight: 700; color: #001D37; }
+            .app-promo-meta { font-size: 9px; color: #475569; margin-top: 1px; }
+            .app-promo-link { font-size: 8.8px; font-weight: 700; color: #001D37; direction: ltr; unicode-bidi: embed; margin-top: 1px; }
+            .ltr-inline { direction: ltr; unicode-bidi: embed; font-weight: 700; color: #0F172A; }
+            .brand-box { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; text-align: left; }
+            .brand-title { font-size: 20px; font-weight: 700; color: #001D37; }
+            .brand-sub { font-size: 9.8px; color: #64748B; }
+            .brand-logo { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; flex-shrink: 0; }
 
             .banner {
                 margin-top: 12px;

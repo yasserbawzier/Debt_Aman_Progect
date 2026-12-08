@@ -33,6 +33,11 @@ public class Customer
     public decimal Balance { get; set; }
 
     /// <summary>
+    /// تاريخ آخر سند قبض (سداد) نشط للعميل بصيغة ISO8601، أو null إذا لم يسجّل له أي سداد بعد.
+    /// </summary>
+    public string? LastPaymentDate { get; set; }
+
+    /// <summary>
     /// علامة الحذف الناعم؛ true تعني أن العميل ملغى منطقيًا ولا يظهر في القوائم.
     /// </summary>
     public bool IsDeleted { get; set; }

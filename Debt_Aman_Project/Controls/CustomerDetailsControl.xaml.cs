@@ -59,7 +59,7 @@ public partial class CustomerDetailsControl : ContentView
     /// يعبّئ النافذة ببيانات العميل ويضبط لون بطاقة الرصيد حسب حالته المالية.
     /// </summary>
     /// <param name="customer">بيانات العميل المراد عرض تفاصيله.</param>
-    public void Load(Customer customer)
+    public void Load(Customer customer, string lastPaymentDateText = "", string lastPaymentElapsedText = "", bool isOverdue = false)
     {
         // نحفظ العميل الحالي لإرساله مع الأحداث عند الضغط على الأزرار.
         _currentCustomer = customer;
@@ -69,10 +69,35 @@ public partial class CustomerDetailsControl : ContentView
         PhoneLabel.Text = string.IsNullOrWhiteSpace(customer.Phone) ? NoPhoneText : customer.Phone;
         CreditLimitLabel.Text = $"{customer.CreditLimit:N0} {CurrencySuffix}";
 
+        // نعرض سطر آخر سداد (التاريخ يمينًا والمدة يسارًا) مع تمييزه بالأحمر عند التأخر.
+        ApplyLastPaymentStyle(lastPaymentDateText, lastPaymentElapsedText, isOverdue);
+
         // نعرض الرصيد بالقيمة المطلقة ونضبط لون بطاقة الرصيد.
         decimal displayAmount = Math.Abs(customer.Balance);
         BalanceLabel.Text = $"{displayAmount:N0} {CurrencySuffix}";
         ApplyBalanceBannerStyle(customer.Balance);
+    }
+
+    /// <summary>
+    /// يعرض تاريخ آخر سداد يمينًا والمدة المنقضية يسارًا ويلوّن الشريط بالأحمر الفاتح عند التأخر.
+    /// </summary>
+    private void ApplyLastPaymentStyle(string dateText, string elapsedText, bool isOverdue)
+    {
+        LastPaymentBanner.IsVisible = !string.IsNullOrWhiteSpace(dateText);
+        LastPaymentLabel.Text = dateText;
+        LastPaymentElapsedLabel.Text = elapsedText;
+        LastPaymentElapsedLabel.IsVisible = !string.IsNullOrWhiteSpace(elapsedText);
+
+        Color bgColor = GetColorResource(isOverdue ? "ErrorRedContainer" : "LightSurfaceLowest");
+        Color strokeColor = GetColorResource(isOverdue ? "ErrorRed" : "LightOutlineVariant");
+        Color textColor = GetColorResource(isOverdue ? "ErrorRed" : "LightOnSurface");
+        Color elapsedColor = GetColorResource(isOverdue ? "ErrorRed" : "LightOnSurfaceVariant");
+
+        LastPaymentBanner.BackgroundColor = bgColor;
+        LastPaymentBanner.Stroke = strokeColor;
+        LastPaymentLabel.TextColor = textColor;
+        LastPaymentElapsedLabel.TextColor = elapsedColor;
+        LastPaymentIconPath.Fill = textColor;
     }
 
     /// <summary>
@@ -118,6 +143,7 @@ public partial class CustomerDetailsControl : ContentView
         WalletIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Wallet");
         PersonIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Person");
         PhoneFieldIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Call");
+        LastPaymentIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Payments");
         CreditLimitIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Speed");
         CallButtonIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Call");
         WhatsAppIconPath.Data = IconGeometryHelper.GetGeometry("Icon_WhatsApp");

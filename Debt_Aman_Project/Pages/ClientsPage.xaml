@@ -12,8 +12,8 @@
         <!-- 1. كنترول الترويسة العلوية (الشعار + العنوان + عدد العملاء) -->
         <controls:PageHeaderControl x:Name="HeaderControl" Grid.Row="0" />
 
-        <!-- 2. المحتوى الرئيسي: كنترول البحث + قائمة بطاقات العملاء -->
-        <Grid Grid.Row="1" RowDefinitions="Auto,*" Padding="16,16,16,0" RowSpacing="14">
+        <!-- 2. المحتوى الرئيسي: كنترول البحث + شريط الفلترة + قائمة بطاقات العملاء -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*" Padding="16,14,16,0" RowSpacing="10">
 
             <!-- كنترول شريط البحث (يبحث في قاعدة البيانات عند ضغط Enter أو أيقونة البحث) -->
             <controls:SearchBarControl x:Name="CustomerSearchControl"
@@ -21,9 +21,81 @@
                                        SearchSubmitted="OnSearchSubmitted"
                                        SearchCleared="OnSearchCleared" />
 
+            <!-- شريط فلاتر العملاء (الكل / الأعلى ديناً / له فلوس / متأخرون +30 يوم) -->
+            <ScrollView Grid.Row="1"
+                        Orientation="Horizontal"
+                        HorizontalScrollBarVisibility="Never"
+                        VerticalScrollBarVisibility="Never">
+                <HorizontalStackLayout Spacing="8">
+                    <Border x:Name="AllFilterChip"
+                            BackgroundColor="{StaticResource BrandNavy}"
+                            Stroke="{StaticResource BrandNavy}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,7">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnAllFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="AllFilterLabel"
+                               Text="الكل"
+                               FontFamily="CairoBold"
+                               FontSize="12"
+                               TextColor="{StaticResource White}" />
+                    </Border>
+
+                    <Border x:Name="HighestDebtFilterChip"
+                            BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,7">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnHighestDebtFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="HighestDebtFilterLabel"
+                               Text="الأعلى ديناً"
+                               FontFamily="CairoBold"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOnSurface}" />
+                    </Border>
+
+                    <Border x:Name="HighestCreditFilterChip"
+                            BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,7">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnHighestCreditFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="HighestCreditFilterLabel"
+                               Text="له فلوس"
+                               FontFamily="CairoBold"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOnSurface}" />
+                    </Border>
+
+                    <Border x:Name="OverdueFilterChip"
+                            BackgroundColor="{StaticResource LightSurfaceLowest}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,7">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnOverdueFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="OverdueFilterLabel"
+                               Text="متأخرون (+30 يوم)"
+                               FontFamily="CairoBold"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOnSurface}" />
+                    </Border>
+                </HorizontalStackLayout>
+            </ScrollView>
+
             <!-- قائمة العملاء مع التحميل التلقائي بالدفعات (20 عميلًا في كل دفعة) بدون شريط تمرير -->
             <CollectionView x:Name="CustomersCollectionView"
-                            Grid.Row="1"
+                            Grid.Row="2"
                             SelectionMode="None"
                             VerticalScrollBarVisibility="Never"
                             HorizontalScrollBarVisibility="Never"
@@ -152,41 +224,12 @@
             </Grid>
         </Border>
 
-        <!-- 4. طبقة كنترول تفاصيل العميل (تظهر عند الضغط على كرت العميل) -->
-        <controls:CustomerDetailsControl x:Name="CustomerDetailsOverlay"
-                                         Grid.Row="0"
-                                         Grid.RowSpan="3"
-                                         IsVisible="False"
-                                         CallClicked="OnDetailsCallClicked"
-                                         WhatsAppClicked="OnDetailsWhatsAppClicked"
-                                         SmsClicked="OnDetailsSmsClicked"
-                                         EditClicked="OnDetailsEditClicked"
-                                         DeleteClicked="OnDetailsDeleteClicked"
-                                         Closed="OnDetailsClosed" />
-
-        <!-- 5. طبقة كنترول إضافة / تعديل عميل (تظهر عند الإضافة أو عند الضغط على تعديل) -->
-        <controls:AddEditCustomerControl x:Name="AddEditCustomerOverlay"
-                                         Grid.Row="0"
-                                         Grid.RowSpan="3"
-                                         IsVisible="False"
-                                         Saved="OnAddEditCustomerSaved"
-                                         Cancelled="OnAddEditCustomerCancelled" />
-
-        <!-- 6. طبقة كنترول إضافة فاتورة جديدة (سريعة أو تفصيلية) -->
-        <controls:AddInvoiceControl x:Name="AddInvoiceOverlay"
-                                    Grid.Row="0"
-                                    Grid.RowSpan="3"
-                                    IsVisible="False"
-                                    Saved="OnInvoiceSaved"
-                                    Cancelled="OnInvoiceCancelled" />
-
-        <!-- 7. طبقة كنترول إضافة سند قبض (سداد) جديد -->
-        <controls:AddPaymentBondControl x:Name="AddPaymentBondOverlay"
-                                        Grid.Row="0"
-                                        Grid.RowSpan="3"
-                                        IsVisible="False"
-                                        Saved="OnPaymentBondSaved"
-                                        Cancelled="OnPaymentBondCancelled" />
+        <!-- 4. حاوية النوافذ المنبثقة (تُنشأ كل نافذة عند أول فتح لها فقط لتسريع فتح الصفحة والتنقل) -->
+        <Grid x:Name="OverlaysHost"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              InputTransparent="True"
+              CascadeInputTransparent="False" />
 
     </Grid>
 </ContentPage>

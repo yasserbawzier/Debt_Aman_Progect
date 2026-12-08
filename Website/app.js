@@ -1,16 +1,16 @@
 // ============================================================================
-// أمان الديون — منطق الموقع الرسمي والربط الحي مع Google Sheets
+// أمان الديون — منطق الموقع الرسمي والربط الحي مع Google Sheets (Settings + Reviews + FAQ)
 // ============================================================================
 
 const SITE_CONFIG = {
-    // رابط سكربت Google Apps Script الخاص بملف الشيت الجديد (Website)
+    // رابط سكربت Google Apps Script الخاص بملف الشيت (Website)
     appsScriptUrl: "https://script.google.com/macros/s/AKfycbzRnqoTjEZiiDt5NmU0pDHNV9cehvCE1Vs2Ck8C7o_cbLK431v4qJsNZqmp98aBb_dB/exec",
     subscriptionsCountUrl: "https://script.google.com/macros/s/AKfycbwPUA6QDjDynnMJtdZ2m_G5fezP3jydQ6dsBMqtDt-IMfdLIzXm6yynKkeipIYJOGIjHw/exec",
 
-    // القيم الافتراضية الذكية (تُستبدل تلقائيًا بالقيم الحيّة من ورقة SiteSettings في Google Sheets)
+    // القيم الافتراضية الذكية (تُستبدل تلقائيًا بالقيم الحيّة من Google Sheets فور استجابته)
     defaults: {
         appVersion: "v1.0",
-        apkDownloadUrl: "https://drive.google.com/uc?export=download&id=17CKkR7-istvScR6H4i5HZ-iCefwqkZsd",
+        apkDownloadUrl: "https://github.com/yasserbawzier/debt-aman-releases/releases/latest/download/debtaman.apk",
         whatsappPhone: "967736664065",
         usersCount: null,
         prices: {
@@ -36,6 +36,36 @@ const SITE_CONFIG = {
                 store: "محل قطع غيار",
                 rating: 5,
                 comment: "أهم شيء بالنسبة لي النسخ الاحتياطي التلقائي عشان ما تضيع حسابات العملاء، جربته شهر واشتركت سنوي فورًا."
+            },
+            {
+                name: "خالد العتيبي",
+                store: "متجر النخبة للإلكترونيات",
+                rating: 5,
+                comment: "كنت أضيع ساعات كل نهاية شهر في جرد الدفتر الورقي، الآن أرسل كشف الحساب PDF لعملائي في ثوانٍ."
+            },
+            {
+                name: "فهد القحطاني",
+                store: "مؤسسة النور التجارية",
+                rating: 5,
+                comment: "يعمل بدون إنترنت داخل المستودع بسرعة عالية، وسندات القبض تتوزع تلقائيًا على الفواتير المفتوحة."
+            }
+        ],
+        faqs: [
+            {
+                question: "هل يعمل التطبيق بدون اتصال بالإنترنت؟",
+                answer: "نعم، يعمل التطبيق أوفلاين بنسبة 95% في كافة عملياتك اليومية (إضافة العملاء، الفواتير، سندات القبض، وكشوفات الحساب PDF). تحتاج الإنترنت فقط عند تسجيل حسابك لأول مرة وعند المزامنة والنسخ الاحتياطي السحابي."
+            },
+            {
+                question: "كيف أثبّت التطبيق على جوالي الأندرويد؟",
+                answer: "اضغط على زر «تحميل مباشر للأندرويد» لينزل ملف debtaman.apk مباشرة في تنزيلات المتصفح، ثم افتحه واسمح بالتثبيت من هذا المصدر، وخلال ثوانٍ يكون التطبيق جاهزًا للعمل."
+            },
+            {
+                question: "كيف تعمل الفترة التجريبية المجانية والباقات؟",
+                answer: "تحصل فور التسجيل على 30 يومًا مجانًا بكامل الميزات دون قيود وبدون بطاقة بنكية. بعدها يمكنك اختيار الاشتراك الشهري أو السنوي بالعملة التي تناسبك (ريال يمني، ريال سعودي، أو دولار)."
+            },
+            {
+                question: "ماذا يحدث لبياناتي إذا غيّرت جوالي أو ضاع؟",
+                answer: "بفضل النسخ الاحتياطي السحابي التلقائي والمحلي، تبقى كافة بيانات عملائك وفواتيرك محفوظة بأمان ويمكنك استعادتها بسهولة على جهازك الجديد."
             }
         ]
     }
@@ -46,6 +76,15 @@ const state = {
     currency: "yer",
     rating: 5,
     data: structuredClone(SITE_CONFIG.defaults)
+};
+
+// حالة شريط الآراء الدائري
+const reviewsCarousel = {
+    index: 0,
+    timerId: null,
+    isPaused: false,
+    isAnimating: false,
+    baseCount: 0
 };
 
 // ============================================================================
@@ -60,6 +99,8 @@ document.addEventListener("DOMContentLoaded", () => {
     setupMobileMenu();
     setupCurrencySwitcher();
     setupReviewModal();
+    setupReviewsCarouselControls();
+    setupDownloadFeedback();
 
     // نعرض القيم الافتراضية فورًا ليكون الموقع سريعًا، ثم نحدّثه بالبيانات الحيّة من Google Sheets
     renderAll();
@@ -67,7 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 // ============================================================================
-// 2. جلب البيانات الحيّة من Google Sheets (SiteSettings + Subscriptions + Reviews)
+// 2. جلب البيانات الحيّة من Google Sheets (SiteSettings + Subscriptions + Reviews + FAQ)
 // ============================================================================
 async function fetchLiveSheetData() {
     if (SITE_CONFIG.appsScriptUrl) {
@@ -83,7 +124,6 @@ async function fetchLiveSheetData() {
                 throw new Error(payload && payload.error ? payload.error : "استجابة إعدادات الموقع غير صالحة.");
             }
 
-            // تحديث إعدادات الموقع من ورقة SiteSettings
             if (payload.settings) {
                 const s = payload.settings;
                 if (s.appVersion) state.data.appVersion = s.appVersion;
@@ -107,6 +147,10 @@ async function fetchLiveSheetData() {
 
             if (Array.isArray(payload.reviews) && payload.reviews.length > 0) {
                 state.data.reviews = payload.reviews;
+            }
+
+            if (Array.isArray(payload.faqs) && payload.faqs.length > 0) {
+                state.data.faqs = payload.faqs;
             }
         } catch (err) {
             console.error("تعذّر جلب إعدادات الموقع من Google Sheets:", err);
@@ -162,38 +206,61 @@ function normalizeApkDownloadUrl(value) {
 }
 
 // ============================================================================
-// 3. تحديث عناصر الواجهة (الروابط، الأسعار، الإحصائيات، الآراء)
+// 3. تحديث عناصر الواجهة (الروابط، رمز QR الحقيقي، الأسعار، الآراء، الأسئلة الشائعة)
 // ============================================================================
 function renderAll() {
     renderLinksAndMeta();
     renderPrices();
-    renderReviews();
+    renderReviewsCarousel();
+    renderFaqs();
 }
 
 function renderLinksAndMeta() {
     const { appVersion, apkDownloadUrl, whatsappPhone, usersCount } = state.data;
 
-    const versionEl = document.getElementById("appVersionText");
-    if (versionEl) versionEl.textContent = appVersion;
+    document.querySelectorAll(".js-app-version").forEach((el) => {
+        el.textContent = appVersion;
+    });
 
-    const usersEl = document.getElementById("liveUsersCount");
-    if (usersEl) {
-        usersEl.textContent = Number.isSafeInteger(usersCount) && usersCount >= 0
-            ? `+${usersCount.toLocaleString("en-US")}`
-            : "...";
-    }
+    const usersDisplay = Number.isSafeInteger(usersCount) && usersCount >= 0
+        ? `+${usersCount.toLocaleString("en-US")}`
+        : "...";
+    document.querySelectorAll(".js-live-users-count").forEach((el) => {
+        el.textContent = usersDisplay;
+    });
 
+    // روابط التحميل المباشر لملف APK (تنزيل في نفس الصفحة داخل تنزيلات المتصفح بدون فتح تبويب فارغ)
+    const isDirectApkDownload = /\.apk(?:$|[?#])/i.test(apkDownloadUrl);
     document.querySelectorAll(".js-apk-link").forEach((el) => {
         if (apkDownloadUrl) {
             el.setAttribute("href", apkDownloadUrl);
-            el.setAttribute("target", "_blank");
-            el.setAttribute("rel", "noopener");
+            if (isDirectApkDownload) {
+                el.setAttribute("download", "debtaman.apk");
+                el.removeAttribute("target");
+                el.removeAttribute("rel");
+            } else {
+                el.removeAttribute("download");
+                el.setAttribute("target", "_blank");
+                el.setAttribute("rel", "noopener");
+            }
             el.removeAttribute("aria-disabled");
         } else {
             el.removeAttribute("href");
+            el.removeAttribute("download");
+            el.removeAttribute("target");
+            el.removeAttribute("rel");
             el.setAttribute("aria-disabled", "true");
         }
     });
+
+    // توليد رمز QR حقيقي تلقائيًا من رابط التحميل القادم من Google Sheets
+    const qrImg = document.getElementById("apkQrImage");
+    if (qrImg && apkDownloadUrl) {
+        const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&color=001D37&bgcolor=FFFFFF&data=${encodeURIComponent(apkDownloadUrl)}`;
+        if (qrImg.getAttribute("src") !== qrApiUrl) {
+            qrImg.setAttribute("src", qrApiUrl);
+        }
+    }
 
     const generalMsg = encodeURIComponent("السلام عليكم، أريد الاستفسار عن تطبيق أمان الديون.");
     const waUrl = `https://wa.me/${whatsappPhone}?text=${generalMsg}`;
@@ -216,7 +283,10 @@ function renderPrices() {
     if (monthlyEl) monthlyEl.textContent = monthlyText;
     if (yearlyEl) yearlyEl.textContent = yearlyText;
 
-    // تحديث روابط الاشتراك عبر واتساب بالباقة والعملة المختارة
+    document.querySelectorAll(".currency-label").forEach((el) => {
+        el.textContent = currencyInfo.symbol;
+    });
+
     const phone = state.data.whatsappPhone;
     const monthlyMsg = encodeURIComponent(`السلام عليكم، أرغب بالاشتراك في الباقة الشهرية لتطبيق أمان الديون (${monthlyText}).`);
     const yearlyMsg = encodeURIComponent(`السلام عليكم، أرغب بالاشتراك في الباقة السنوية لتطبيق أمان الديون (${yearlyText}).`);
@@ -229,53 +299,221 @@ function renderPrices() {
     });
 }
 
-function renderReviews() {
-    const container = document.getElementById("reviewsContainer");
+// ============================================================================
+// 4. شريط الآراء الدائري (4 شرائح ظاهرة تتحرك الواحدة خلف الأخرى بشكل دائري مستمر)
+// ============================================================================
+function renderReviewsCarousel() {
+    const track = document.getElementById("reviewsTrack");
+    if (!track) return;
+
+    stopReviewsAutoSlide();
+    track.innerHTML = "";
+
+    let items = Array.isArray(state.data.reviews) && state.data.reviews.length > 0
+        ? state.data.reviews.slice()
+        : SITE_CONFIG.defaults.reviews.slice();
+
+    // نضمن وجود 4 شرائح على الأقل حتى يكون العرض الدائري ممتلئًا وسلسًا دائمًا
+    while (items.length < 4) {
+        items = items.concat(items);
+    }
+
+    reviewsCarousel.baseCount = items.length;
+    reviewsCarousel.index = 0;
+
+    // نضيف أول 4 بطاقات مرة ثانية في نهاية المسار لتحقيق التفاف دائري سلس بدون أي قفزة
+    const extendedItems = items.concat(items.slice(0, 4));
+    extendedItems.forEach((item) => {
+        track.appendChild(createReviewSlideCard(item));
+    });
+
+    track.classList.add("no-transition");
+    track.style.transform = "translateX(0px)";
+    void track.offsetWidth;
+    track.classList.remove("no-transition");
+
+    startReviewsAutoSlide();
+}
+
+function createReviewSlideCard(item) {
+    const card = document.createElement("article");
+    card.className = "review-slide-card";
+
+    const starsCount = Math.max(1, Math.min(5, Number(item.rating) || 5));
+    const stars = "★".repeat(starsCount) + "☆".repeat(5 - starsCount);
+    const initial = (item.name || "ت").trim().charAt(0);
+
+    card.innerHTML = `
+        <div class="flex flex-col gap-3">
+            <div class="text-amber-500 text-base tracking-wider" aria-label="تقييم ${starsCount} من 5"></div>
+            <p class="review-text text-sm text-light-on-surface leading-relaxed"></p>
+        </div>
+        <div class="flex items-center gap-3 pt-3 border-t border-light-surface-container">
+            <div class="review-avatar w-10 h-10 rounded-full bg-light-primary text-white font-extrabold text-sm flex items-center justify-center shrink-0"></div>
+            <div class="min-w-0">
+                <strong class="review-name block text-sm font-extrabold text-light-primary truncate"></strong>
+                <span class="review-store block text-xs text-light-on-surface-variant truncate"></span>
+            </div>
+        </div>
+    `;
+
+    card.querySelector("[aria-label]").textContent = stars;
+    card.querySelector(".review-text").textContent = `«${item.comment || ""}»`;
+    card.querySelector(".review-avatar").textContent = initial;
+    card.querySelector(".review-name").textContent = item.name || "تاجر";
+    card.querySelector(".review-store").textContent = item.store || "مستخدم أمان الديون";
+
+    return card;
+}
+
+function setupReviewsCarouselControls() {
+    const viewport = document.getElementById("reviewsCarouselViewport");
+    const prevBtn = document.getElementById("reviewsPrevBtn");
+    const nextBtn = document.getElementById("reviewsNextBtn");
+
+    if (viewport) {
+        viewport.addEventListener("mouseenter", () => { reviewsCarousel.isPaused = true; });
+        viewport.addEventListener("mouseleave", () => { reviewsCarousel.isPaused = false; });
+        viewport.addEventListener("touchstart", () => { reviewsCarousel.isPaused = true; }, { passive: true });
+        viewport.addEventListener("touchend", () => { reviewsCarousel.isPaused = false; }, { passive: true });
+    }
+
+    if (nextBtn) {
+        nextBtn.addEventListener("click", () => slideReviewsBy(1));
+    }
+    if (prevBtn) {
+        prevBtn.addEventListener("click", () => slideReviewsBy(-1));
+    }
+
+    window.addEventListener("resize", () => applyReviewsTrackPosition(false));
+}
+
+function getReviewCardStepPx() {
+    const track = document.getElementById("reviewsTrack");
+    if (!track || !track.firstElementChild) return 0;
+    const cardWidth = track.firstElementChild.getBoundingClientRect().width;
+    const gap = parseFloat(getComputedStyle(track).gap) || 16;
+    return cardWidth + gap;
+}
+
+function applyReviewsTrackPosition(animated) {
+    const track = document.getElementById("reviewsTrack");
+    if (!track) return;
+
+    const stepPx = getReviewCardStepPx();
+    if (!animated) {
+        track.classList.add("no-transition");
+    }
+    track.style.transform = `translateX(-${reviewsCarousel.index * stepPx}px)`;
+    if (!animated) {
+        void track.offsetWidth;
+        track.classList.remove("no-transition");
+    }
+}
+
+function slideReviewsBy(delta) {
+    const track = document.getElementById("reviewsTrack");
+    if (!track || reviewsCarousel.baseCount === 0 || reviewsCarousel.isAnimating) return;
+
+    reviewsCarousel.isAnimating = true;
+
+    if (delta > 0) {
+        reviewsCarousel.index += 1;
+        applyReviewsTrackPosition(true);
+
+        if (reviewsCarousel.index >= reviewsCarousel.baseCount) {
+            setTimeout(() => {
+                reviewsCarousel.index = 0;
+                applyReviewsTrackPosition(false);
+                reviewsCarousel.isAnimating = false;
+            }, 680);
+            return;
+        }
+    } else {
+        if (reviewsCarousel.index <= 0) {
+            reviewsCarousel.index = reviewsCarousel.baseCount;
+            applyReviewsTrackPosition(false);
+        }
+        reviewsCarousel.index -= 1;
+        applyReviewsTrackPosition(true);
+    }
+
+    setTimeout(() => {
+        reviewsCarousel.isAnimating = false;
+    }, 680);
+}
+
+function startReviewsAutoSlide() {
+    stopReviewsAutoSlide();
+    reviewsCarousel.timerId = setInterval(() => {
+        if (!reviewsCarousel.isPaused && !document.hidden) {
+            slideReviewsBy(1);
+        }
+    }, 3400);
+}
+
+function stopReviewsAutoSlide() {
+    if (reviewsCarousel.timerId) {
+        clearInterval(reviewsCarousel.timerId);
+        reviewsCarousel.timerId = null;
+    }
+}
+
+// ============================================================================
+// 6. عرض الأسئلة الشائعة الديناميكية من Google Sheets (ورقة FAQ)
+// ============================================================================
+function renderFaqs() {
+    const container = document.getElementById("faqContainer");
     if (!container) return;
 
     container.innerHTML = "";
-    state.data.reviews.forEach((item) => {
-        const card = document.createElement("article");
-        card.className = "review-card";
+    const faqs = Array.isArray(state.data.faqs) && state.data.faqs.length > 0
+        ? state.data.faqs
+        : SITE_CONFIG.defaults.faqs;
 
-        const starsCount = Math.max(1, Math.min(5, Number(item.rating) || 5));
-        const stars = "★".repeat(starsCount) + "☆".repeat(5 - starsCount);
-        const initial = (item.name || "ت").trim().charAt(0);
+    faqs.forEach((item, index) => {
+        const wrapper = document.createElement("div");
+        wrapper.className = "faq-item rounded-2xl bg-white border border-light-outline-variant";
+        wrapper.setAttribute("data-open", index === 0 ? "true" : "false");
 
-        card.innerHTML = `
-            <div class="review-stars" aria-label="تقييم ${starsCount} من 5">${stars}</div>
-            <p class="review-text"></p>
-            <div class="review-author">
-                <div class="review-avatar"></div>
-                <div>
-                    <strong></strong>
-                    <span></span>
+        wrapper.innerHTML = `
+            <button type="button" class="faq-trigger w-full p-5 flex items-center justify-between gap-4 text-right">
+                <span class="faq-question text-sm md:text-base font-extrabold text-light-primary"></span>
+                <span class="material-symbols-outlined faq-chevron text-light-primary shrink-0" aria-hidden="true">expand_more</span>
+            </button>
+            <div class="faq-content">
+                <div class="faq-inner px-5 pb-5">
+                    <p class="faq-answer text-sm text-light-on-surface-variant leading-relaxed"></p>
                 </div>
             </div>
         `;
 
-        // نستخدم textContent لمنع أي حقن HTML (XSS) من النصوص القادمة من الشيت
-        card.querySelector(".review-text").textContent = `«${item.comment || ""}»`;
-        card.querySelector(".review-avatar").textContent = initial;
-        card.querySelector(".review-author strong").textContent = item.name || "تاجر";
-        card.querySelector(".review-author span").textContent = item.store || "مستخدم أمان الديون";
+        wrapper.querySelector(".faq-question").textContent = item.question || "";
+        wrapper.querySelector(".faq-answer").textContent = item.answer || "";
 
-        container.appendChild(card);
+        wrapper.querySelector(".faq-trigger").addEventListener("click", () => {
+            const isOpen = wrapper.getAttribute("data-open") === "true";
+            wrapper.setAttribute("data-open", isOpen ? "false" : "true");
+        });
+
+        container.appendChild(wrapper);
     });
 }
 
 // ============================================================================
-// 4. محوّل العملة والقائمة المنسدلة للجوال
+// 7. محوّل العملة والقائمة المنسدلة وإشعار بدء التنزيل
 // ============================================================================
 function setupCurrencySwitcher() {
     const buttons = document.querySelectorAll(".currency-btn");
     buttons.forEach((btn) => {
         btn.addEventListener("click", () => {
             buttons.forEach((b) => {
-                b.classList.remove("active");
+                b.classList.remove("bg-light-primary", "text-white");
+                b.classList.add("text-light-on-surface");
                 b.setAttribute("aria-selected", "false");
             });
-            btn.classList.add("active");
+            btn.classList.add("bg-light-primary", "text-white");
+            btn.classList.remove("text-light-on-surface");
             btn.setAttribute("aria-selected", "true");
             state.currency = btn.dataset.currency || "yer";
             renderPrices();
@@ -301,8 +539,18 @@ function setupMobileMenu() {
     });
 }
 
+function setupDownloadFeedback() {
+    const mainBtn = document.getElementById("mainApkDownloadBtn");
+    const feedback = document.getElementById("downloadFeedback");
+    if (!mainBtn || !feedback) return;
+
+    mainBtn.addEventListener("click", () => {
+        feedback.classList.remove("hidden");
+    });
+}
+
 // ============================================================================
-// 5. نافذة إرسال رأي جديد إلى ورقة Reviews في Google Sheets
+// 8. نافذة إرسال رأي جديد إلى ورقة Reviews في Google Sheets
 // ============================================================================
 function setupReviewModal() {
     const modal = document.getElementById("reviewModal");

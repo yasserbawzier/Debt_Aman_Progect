@@ -31,12 +31,20 @@ public partial class ClientsPage : ContentPage
     // قائمة العملاء المعروضة حاليًا في الشاشة (تُضاف إليها الدفعات الجديدة عند النزول).
     private readonly ObservableCollection<Customer> _displayedCustomers = new();
 
-    // حالة التصفح والبحث الحالية في الشاشة.
+    // حالة التصفح والبحث والفلترة الحالية في الشاشة.
     private int _currentPage = PagingConstants.FirstPageNumber;
     private string _currentSearchQuery = string.Empty;
+    private CustomerListFilter _currentFilter = CustomerListFilter.All;
     private bool _isLoading;
     private bool _hasMoreItems = true;
     private bool _isDatabaseReady;
+    private int _reloadVersion;
+
+    // مراجع النوافذ المنبثقة المُنشأة عند الحاجة فقط (Lazy) لتخفيف شجرة الواجهة وتسريع التنقل.
+    private CustomerDetailsControl? _customerDetailsOverlay;
+    private AddEditCustomerControl? _addEditCustomerOverlay;
+    private AddInvoiceControl? _addInvoiceOverlay;
+    private AddPaymentBondControl? _addPaymentBondOverlay;
 
     /// <summary>
     /// يهيئ صفحة العملاء ويستقبل خدمات طبقة المنطق عبر Dependency Injection.
@@ -100,7 +108,9 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async Task EnsureDatabaseReadyAndLoadAsync()
     {
-        // نلف العملية داخل try/catch لعرض رسالة واضحة للمستخدم عند أي خطأ.
+        // نسمح لـ Shell برسم الشاشة فورًا قبل تشغيل استعلامات SQLite حتى يكون الانتقال لحظيًا بدون أي تجميد.
+        await Task.Yield();
+
         try
         {
             if (!_isDatabaseReady)
@@ -109,9 +119,23 @@ public partial class ClientsPage : ContentPage
                 _isDatabaseReady = true;
             }
 
-            // نحدّث عداد العملاء في الرأس ثم نحمّل الصفحة الأولى.
-            await RefreshHeaderCountAsync();
-            await ReloadCustomersAsync();
+            // نجلب عدد العملاء والدفعة الأولى بالتوازي على خيط خلفي لعدم تعطيل خيط الواجهة.
+            int version = ++_reloadVersion;
+            CustomerListFilter filter = _currentFilter;
+            string searchQuery = _currentSearchQuery;
+
+            Task<int> countTask = Task.Run(() => _customerService.GetActiveCountAsync());
+            Task<List<Customer>> batchTask = Task.Run(() =>
+                _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize));
+
+            await Task.WhenAll(countTask, batchTask);
+            if (version != _reloadVersion)
+            {
+                return;
+            }
+
+            HeaderControl.Load(PageTitle, $"{countTask.Result} عملاء مسجلين");
+            ApplyFirstBatchSmart(batchTask.Result);
         }
         catch (Exception)
         {
@@ -124,29 +148,86 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async Task RefreshHeaderCountAsync()
     {
-        // نسأل طبقة المنطق عن العدد الإجمالي للعملاء المسجلين.
-        int totalCount = await _customerService.GetActiveCountAsync();
+        // نسأل طبقة المنطق عن العدد الإجمالي للعملاء المسجلين على خيط خلفي.
+        int totalCount = await Task.Run(() => _customerService.GetActiveCountAsync());
 
         // نمرّر النص المنسّق إلى كنترول الرأس عبر Load.
         HeaderControl.Load(PageTitle, $"{totalCount} عملاء مسجلين");
     }
 
     /// <summary>
-    /// يعيد تصفير القائمة ويحمّل الدفعة الأولى من العملاء حسب نص البحث الحالي.
+    /// يعيد تحميل الدفعة الأولى (20 عميلًا) على خيط خلفي ويحدّث القائمة بذكاء بدون هدم البطاقات غير المتغيرة.
     /// </summary>
     private async Task ReloadCustomersAsync()
     {
-        // نعيد ضبط مؤشرات الصفحات ونفرّغ القائمة الحالية.
-        _currentPage = PagingConstants.FirstPageNumber;
-        _hasMoreItems = true;
-        _displayedCustomers.Clear();
+        int version = ++_reloadVersion;
+        CustomerListFilter filter = _currentFilter;
+        string searchQuery = _currentSearchQuery;
 
-        // نحمّل الدفعة الأولى (20 عميلًا).
-        await LoadNextPageAsync();
+        List<Customer> firstBatch = await Task.Run(() =>
+            _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize));
+
+        if (version != _reloadVersion)
+        {
+            return;
+        }
+
+        ApplyFirstBatchSmart(firstBatch);
     }
 
     /// <summary>
-    /// يحمّل الدفعة التالية (20 عميلًا) ويضيفها أسفل القائمة الحالية.
+    /// يحدّث القائمة المعروضة في موضعها دون استدعاء Clear غير الضروري لمنع إعادة إنشاء بطاقات أندرويد عند التنقل.
+    /// </summary>
+    private void ApplyFirstBatchSmart(List<Customer> firstBatch)
+    {
+        _currentPage = PagingConstants.FirstPageNumber + 1;
+        _hasMoreItems = firstBatch.Count == PagingConstants.DefaultPageSize;
+
+        if (firstBatch.Count == 0)
+        {
+            if (_displayedCustomers.Count > 0)
+            {
+                _displayedCustomers.Clear();
+            }
+
+            return;
+        }
+
+        int sharedCount = Math.Min(_displayedCustomers.Count, firstBatch.Count);
+        for (int i = 0; i < sharedCount; i++)
+        {
+            if (!IsSameCustomer(_displayedCustomers[i], firstBatch[i]))
+            {
+                _displayedCustomers[i] = firstBatch[i];
+            }
+        }
+
+        for (int i = sharedCount; i < firstBatch.Count; i++)
+        {
+            _displayedCustomers.Add(firstBatch[i]);
+        }
+
+        while (_displayedCustomers.Count > firstBatch.Count)
+        {
+            _displayedCustomers.RemoveAt(_displayedCustomers.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// يتحقق هل بيانات عميلين المعروضة متطابقة تمامًا لتفادي إعادة رسم البطاقة بلا داعٍ.
+    /// </summary>
+    private static bool IsSameCustomer(Customer a, Customer b)
+    {
+        return string.Equals(a.Id, b.Id, StringComparison.Ordinal)
+            && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+            && string.Equals(a.Phone, b.Phone, StringComparison.Ordinal)
+            && a.CreditLimit == b.CreditLimit
+            && a.Balance == b.Balance
+            && string.Equals(a.LastPaymentDate, b.LastPaymentDate, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// يحمّل الدفعة التالية (20 عميلًا) على خيط خلفي ويضيفها أسفل القائمة الحالية.
     /// </summary>
     private async Task LoadNextPageAsync()
     {
@@ -157,10 +238,24 @@ public partial class ClientsPage : ContentPage
         }
 
         _isLoading = true;
+        int version = _reloadVersion;
+        CustomerListFilter filter = _currentFilter;
+        string searchQuery = _currentSearchQuery;
+        int pageToLoad = _currentPage;
+
         try
         {
-            // نطلب الدفعة الحالية من طبقة المنطق (عادي أو بحث بالاسم/الهاتف).
-            List<Customer> batch = await _customerService.SearchAsync(_currentSearchQuery, _currentPage, PagingConstants.DefaultPageSize);
+            // نطلب الدفعة الحالية (20 عميلًا) على خيط خلفي لتبقى الواجهة سلسة أثناء التمرير.
+            List<Customer> batch = await Task.Run(() => _customerService.GetFilteredAsync(
+                filter,
+                searchQuery,
+                pageToLoad,
+                PagingConstants.DefaultPageSize));
+
+            if (version != _reloadVersion)
+            {
+                return;
+            }
 
             // نضيف العملاء الجدد أسفل القائمة دون مسح السابقين.
             foreach (Customer customer in batch)
@@ -223,11 +318,72 @@ public partial class ClientsPage : ContentPage
     /// <summary>
     /// يُستدعى عند الضغط على زر إضافة عميل الدائري العائم لإظهار كنترول الإضافة وتجهيزه.
     /// </summary>
+    private CustomerDetailsControl EnsureCustomerDetailsOverlay()
+    {
+        if (_customerDetailsOverlay is not null)
+        {
+            return _customerDetailsOverlay;
+        }
+
+        _customerDetailsOverlay = new CustomerDetailsControl { IsVisible = false };
+        _customerDetailsOverlay.CallClicked += OnDetailsCallClicked;
+        _customerDetailsOverlay.WhatsAppClicked += OnDetailsWhatsAppClicked;
+        _customerDetailsOverlay.SmsClicked += OnDetailsSmsClicked;
+        _customerDetailsOverlay.EditClicked += OnDetailsEditClicked;
+        _customerDetailsOverlay.DeleteClicked += OnDetailsDeleteClicked;
+        _customerDetailsOverlay.Closed += OnDetailsClosed;
+        OverlaysHost.Children.Add(_customerDetailsOverlay);
+        return _customerDetailsOverlay;
+    }
+
+    private AddEditCustomerControl EnsureAddEditCustomerOverlay()
+    {
+        if (_addEditCustomerOverlay is not null)
+        {
+            return _addEditCustomerOverlay;
+        }
+
+        _addEditCustomerOverlay = new AddEditCustomerControl { IsVisible = false };
+        _addEditCustomerOverlay.Saved += OnAddEditCustomerSaved;
+        _addEditCustomerOverlay.Cancelled += OnAddEditCustomerCancelled;
+        OverlaysHost.Children.Add(_addEditCustomerOverlay);
+        return _addEditCustomerOverlay;
+    }
+
+    private AddInvoiceControl EnsureAddInvoiceOverlay()
+    {
+        if (_addInvoiceOverlay is not null)
+        {
+            return _addInvoiceOverlay;
+        }
+
+        _addInvoiceOverlay = new AddInvoiceControl { IsVisible = false };
+        _addInvoiceOverlay.Saved += OnInvoiceSaved;
+        _addInvoiceOverlay.Cancelled += OnInvoiceCancelled;
+        OverlaysHost.Children.Add(_addInvoiceOverlay);
+        return _addInvoiceOverlay;
+    }
+
+    private AddPaymentBondControl EnsureAddPaymentBondOverlay()
+    {
+        if (_addPaymentBondOverlay is not null)
+        {
+            return _addPaymentBondOverlay;
+        }
+
+        _addPaymentBondOverlay = new AddPaymentBondControl { IsVisible = false };
+        _addPaymentBondOverlay.Saved += OnPaymentBondSaved;
+        _addPaymentBondOverlay.Cancelled += OnPaymentBondCancelled;
+        OverlaysHost.Children.Add(_addPaymentBondOverlay);
+        return _addPaymentBondOverlay;
+    }
+
     private void OnAddCustomerTapped(object? sender, TappedEventArgs e)
     {
         // نظهر كنترول إضافة وتعديل العميل في وضع الإضافة ونمرّر له خدمة العملاء.
-        AddEditCustomerOverlay.IsVisible = true;
-        AddEditCustomerOverlay.Load(_customerService);
+        AddEditCustomerControl overlay = EnsureAddEditCustomerOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(_customerService);
     }
 
     /// <summary>
@@ -236,7 +392,11 @@ public partial class ClientsPage : ContentPage
     private async void OnAddEditCustomerSaved(object? sender, Customer customer)
     {
         // نخفي النافذة ونحدّث عدد العملاء والقائمة فورًا بدون أي منطق إضافي هنا.
-        AddEditCustomerOverlay.IsVisible = false;
+        if (_addEditCustomerOverlay is not null)
+        {
+            _addEditCustomerOverlay.IsVisible = false;
+        }
+
         await RefreshHeaderCountAsync();
         await ReloadCustomersAsync();
     }
@@ -247,7 +407,10 @@ public partial class ClientsPage : ContentPage
     private void OnAddEditCustomerCancelled(object? sender, EventArgs e)
     {
         // نخفي كنترول الإضافة والتعديل ونعود لقائمة العملاء.
-        AddEditCustomerOverlay.IsVisible = false;
+        if (_addEditCustomerOverlay is not null)
+        {
+            _addEditCustomerOverlay.IsVisible = false;
+        }
     }
 
     /// <summary>
@@ -255,9 +418,11 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private void OnCardClicked(object? sender, Customer customer)
     {
-        // نظهر كنترول تفاصيل العميل ونمرّر له بيانات العميل عبر دالة Load.
-        CustomerDetailsOverlay.IsVisible = true;
-        CustomerDetailsOverlay.Load(customer);
+        // نظهر كنترول تفاصيل العميل ونمرّر له بيانات العميل وحالة آخر سداد من طبقة المنطق.
+        (string dateText, string elapsedText, bool isOverdue) = _customerService.BuildLastPaymentStatus(customer);
+        CustomerDetailsControl overlay = EnsureCustomerDetailsOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(customer, dateText, elapsedText, isOverdue);
     }
 
     /// <summary>
@@ -265,7 +430,10 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private void OnDetailsClosed(object? sender, EventArgs e)
     {
-        CustomerDetailsOverlay.IsVisible = false;
+        if (_customerDetailsOverlay is not null)
+        {
+            _customerDetailsOverlay.IsVisible = false;
+        }
     }
 
     /// <summary>
@@ -304,8 +472,9 @@ public partial class ClientsPage : ContentPage
             // نبني الرسالة من قالب الإعدادات المحفوظ مع اسم المتجر الحقيقي.
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatCustomerMessage(MessageTemplateStore.GetCustomerTemplate(), customer, storeName);
+            string whatsappMessage = _messageTemplateService.AppendWhatsAppSignature(message);
             string internationalPhone = FormatPhoneForWhatsApp(customer.Phone);
-            string whatsappUrl = $"https://wa.me/{internationalPhone}?text={Uri.EscapeDataString(message)}";
+            string whatsappUrl = $"https://wa.me/{internationalPhone}?text={Uri.EscapeDataString(whatsappMessage)}";
             await Launcher.Default.OpenAsync(whatsappUrl);
         }
         catch (Exception)
@@ -348,9 +517,14 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private void OnDetailsEditClicked(object? sender, Customer customer)
     {
-        CustomerDetailsOverlay.IsVisible = false;
-        AddEditCustomerOverlay.IsVisible = true;
-        AddEditCustomerOverlay.Load(_customerService, customer);
+        if (_customerDetailsOverlay is not null)
+        {
+            _customerDetailsOverlay.IsVisible = false;
+        }
+
+        AddEditCustomerControl overlay = EnsureAddEditCustomerOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(_customerService, customer);
     }
 
     /// <summary>
@@ -372,7 +546,11 @@ public partial class ClientsPage : ContentPage
         try
         {
             await _customerService.SoftDeleteAsync(customer.Id);
-            CustomerDetailsOverlay.IsVisible = false;
+            if (_customerDetailsOverlay is not null)
+            {
+                _customerDetailsOverlay.IsVisible = false;
+            }
+
             await RefreshHeaderCountAsync();
             await ReloadCustomersAsync();
         }
@@ -402,8 +580,9 @@ public partial class ClientsPage : ContentPage
     private void OnCardReceiptClicked(object? sender, Customer customer)
     {
         // نظهر كنترول إضافة سند القبض محمّلًا باسم العميل وخدمة السندات.
-        AddPaymentBondOverlay.IsVisible = true;
-        AddPaymentBondOverlay.Load(_paymentBondService, customer);
+        AddPaymentBondControl overlay = EnsureAddPaymentBondOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(_paymentBondService, customer);
     }
 
     /// <summary>
@@ -411,7 +590,11 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async void OnPaymentBondSaved(object? sender, PaymentBond bond)
     {
-        AddPaymentBondOverlay.IsVisible = false;
+        if (_addPaymentBondOverlay is not null)
+        {
+            _addPaymentBondOverlay.IsVisible = false;
+        }
+
         await ReloadCustomersAsync();
     }
 
@@ -420,7 +603,10 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private void OnPaymentBondCancelled(object? sender, EventArgs e)
     {
-        AddPaymentBondOverlay.IsVisible = false;
+        if (_addPaymentBondOverlay is not null)
+        {
+            _addPaymentBondOverlay.IsVisible = false;
+        }
     }
 
     /// <summary>
@@ -429,8 +615,9 @@ public partial class ClientsPage : ContentPage
     private void OnCardInvoiceClicked(object? sender, Customer customer)
     {
         // نظهر كنترول إضافة الفاتورة محمّلًا باسم العميل وخدمة الفواتير.
-        AddInvoiceOverlay.IsVisible = true;
-        AddInvoiceOverlay.Load(_invoiceService, customer);
+        AddInvoiceControl overlay = EnsureAddInvoiceOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(_invoiceService, customer);
     }
 
     /// <summary>
@@ -438,7 +625,11 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async void OnInvoiceSaved(object? sender, Invoice invoice)
     {
-        AddInvoiceOverlay.IsVisible = false;
+        if (_addInvoiceOverlay is not null)
+        {
+            _addInvoiceOverlay.IsVisible = false;
+        }
+
         await ReloadCustomersAsync();
     }
 
@@ -447,7 +638,10 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private void OnInvoiceCancelled(object? sender, EventArgs e)
     {
-        AddInvoiceOverlay.IsVisible = false;
+        if (_addInvoiceOverlay is not null)
+        {
+            _addInvoiceOverlay.IsVisible = false;
+        }
     }
 
     /// <summary>
@@ -457,15 +651,15 @@ public partial class ClientsPage : ContentPage
     {
         var statementPage = _serviceProvider.GetRequiredService<CustomerStatementPage>();
         statementPage.Load(customer);
-        await Navigation.PushAsync(statementPage);
+        await Navigation.PushAsync(statementPage, false);
     }
 
     /// <summary>
-    /// يُستدعى عند الضغط على تبويب «الحركات» في الشريط السفلي للانتقال إلى شاشة الحركات.
+    /// يُستدعى عند الضغط على تبويب «الحركات» في الشريط السفلي للانتقال الفوري إلى شاشة الحركات.
     /// </summary>
     private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//TransactionsPage");
+        await Shell.Current.GoToAsync("//TransactionsPage", false);
     }
 
     /// <summary>
@@ -473,30 +667,30 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     protected override bool OnBackButtonPressed()
     {
-        if (AddInvoiceOverlay.IsVisible)
+        if (_addInvoiceOverlay is { IsVisible: true })
         {
-            AddInvoiceOverlay.IsVisible = false;
+            _addInvoiceOverlay.IsVisible = false;
             KeyboardHelper.HideKeyboard();
             return true;
         }
 
-        if (AddPaymentBondOverlay.IsVisible)
+        if (_addPaymentBondOverlay is { IsVisible: true })
         {
-            AddPaymentBondOverlay.IsVisible = false;
+            _addPaymentBondOverlay.IsVisible = false;
             KeyboardHelper.HideKeyboard();
             return true;
         }
 
-        if (AddEditCustomerOverlay.IsVisible)
+        if (_addEditCustomerOverlay is { IsVisible: true })
         {
-            AddEditCustomerOverlay.IsVisible = false;
+            _addEditCustomerOverlay.IsVisible = false;
             KeyboardHelper.HideKeyboard();
             return true;
         }
 
-        if (CustomerDetailsOverlay.IsVisible)
+        if (_customerDetailsOverlay is { IsVisible: true })
         {
-            CustomerDetailsOverlay.IsVisible = false;
+            _customerDetailsOverlay.IsVisible = false;
             return true;
         }
 
@@ -504,10 +698,77 @@ public partial class ClientsPage : ContentPage
     }
 
     /// <summary>
+    /// يبدّل الفلتر النشط ويعيد تحميل أول 20 عميلًا مطابقين من قاعدة البيانات المحلية.
+    /// </summary>
+    private async Task SelectFilterAsync(CustomerListFilter filter)
+    {
+        if (_currentFilter == filter && string.IsNullOrEmpty(_currentSearchQuery))
+        {
+            return;
+        }
+
+        _currentFilter = filter;
+        _currentSearchQuery = string.Empty;
+        UpdateFilterChipsStyle();
+        await ReloadCustomersAsync();
+    }
+
+    /// <summary>
+    /// يحدّث ألوان أزرار الفلترة الأربعة لإبراز الفلتر النشط حاليًا.
+    /// </summary>
+    private void UpdateFilterChipsStyle()
+    {
+        ApplyChipStyle(AllFilterChip, AllFilterLabel, _currentFilter == CustomerListFilter.All, "BrandNavy");
+        ApplyChipStyle(HighestDebtFilterChip, HighestDebtFilterLabel, _currentFilter == CustomerListFilter.HighestDebt, "ErrorRed");
+        ApplyChipStyle(HighestCreditFilterChip, HighestCreditFilterLabel, _currentFilter == CustomerListFilter.HighestCredit, "CreditBlue");
+        ApplyChipStyle(OverdueFilterChip, OverdueFilterLabel, _currentFilter == CustomerListFilter.Overdue30Days, "BrandTeal");
+    }
+
+    /// <summary>
+    /// يطبّق ألوان الحالة النشطة أو الخاملة على زر فلتر واحد.
+    /// </summary>
+    private static void ApplyChipStyle(Border chip, Label label, bool isActive, string activeColorKey)
+    {
+        Color activeColor = GetColorResource(activeColorKey);
+        Color inactiveBg = GetColorResource("LightSurfaceLowest");
+        Color inactiveStroke = GetColorResource("LightOutlineVariant");
+        Color inactiveText = GetColorResource("LightOnSurface");
+
+        chip.BackgroundColor = isActive ? activeColor : inactiveBg;
+        chip.Stroke = isActive ? activeColor : inactiveStroke;
+        label.TextColor = isActive ? Colors.White : inactiveText;
+    }
+
+    /// <summary>
+    /// يقرأ لونًا معرّفًا من قاموس ألوان التطبيق.
+    /// </summary>
+    private static Color GetColorResource(string key)
+    {
+        if (Application.Current?.Resources.TryGetValue(key, out object? value) == true && value is Color color)
+        {
+            return color;
+        }
+
+        return Colors.Black;
+    }
+
+    private async void OnAllFilterTapped(object? sender, TappedEventArgs e) =>
+        await SelectFilterAsync(CustomerListFilter.All);
+
+    private async void OnHighestDebtFilterTapped(object? sender, TappedEventArgs e) =>
+        await SelectFilterAsync(CustomerListFilter.HighestDebt);
+
+    private async void OnHighestCreditFilterTapped(object? sender, TappedEventArgs e) =>
+        await SelectFilterAsync(CustomerListFilter.HighestCredit);
+
+    private async void OnOverdueFilterTapped(object? sender, TappedEventArgs e) =>
+        await SelectFilterAsync(CustomerListFilter.Overdue30Days);
+
+    /// <summary>
     /// يُستدعى عند الضغط على تبويب «الإعدادات» في الشريط السفلي للانتقال إلى شاشة الإعدادات.
     /// </summary>
     private async void OnSettingsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//SettingsPage");
+        await Shell.Current.GoToAsync("//SettingsPage", false);
     }
 }

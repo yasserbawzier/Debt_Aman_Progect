@@ -108,13 +108,31 @@ public partial class CustomerStatementPage : ContentPage
             return;
         }
 
+        // نسمح بظهور صفحة كشف الحساب فورًا ثم نحمّل الرصيد والدفعة الأولى بالتوازي على خيط خلفي.
+        await Task.Yield();
+
         try
         {
-            (decimal totalInvoices, decimal totalPayments, decimal balance) =
-                await _transactionService.GetCustomerSummaryAsync(_customer.Id);
+            string customerId = _customer.Id;
+            TransactionQuery firstQuery = BuildCurrentQuery(PagingConstants.FirstPageNumber);
 
-            ApplySummaryVisuals(totalInvoices, totalPayments, balance);
-            await ReloadTransactionsAsync();
+            Task<(decimal OpenInvoices, decimal OpenPayments, decimal Balance)> summaryTask =
+                Task.Run(() => _transactionService.GetCustomerOpenSummaryAsync(customerId));
+            Task<int> countTask = Task.Run(() => _transactionService.GetTotalCountAsync(firstQuery));
+            Task<List<TransactionItem>> batchTask = Task.Run(() => _transactionService.GetPagedAsync(firstQuery));
+
+            await Task.WhenAll(summaryTask, countTask, batchTask);
+
+            ApplySummaryVisuals(summaryTask.Result.Balance);
+            TransactionsCountLabel.Text = $"{countTask.Result} حركات";
+
+            _currentPage = PagingConstants.FirstPageNumber + 1;
+            _hasMoreItems = batchTask.Result.Count == PagingConstants.DefaultPageSize;
+            _displayedTransactions.Clear();
+            foreach (TransactionItem item in batchTask.Result)
+            {
+                _displayedTransactions.Add(item);
+            }
         }
         catch (Exception)
         {
@@ -122,10 +140,8 @@ public partial class CustomerStatementPage : ContentPage
         }
     }
 
-    private void ApplySummaryVisuals(decimal totalInvoices, decimal totalPayments, decimal balance)
+    private void ApplySummaryVisuals(decimal balance)
     {
-        TotalInvoicesLabel.Text = $"{totalInvoices:N0} {CurrencySuffix}";
-        TotalPaymentsLabel.Text = $"{totalPayments:N0} {CurrencySuffix}";
         BalanceLabel.Text = $"{Math.Abs(balance):N0} {CurrencySuffix}";
 
         if (balance > 0m)
@@ -392,7 +408,8 @@ public partial class CustomerStatementPage : ContentPage
         {
             string digitsOnly = new string(phone.Where(char.IsDigit).ToArray());
             string international = digitsOnly.Length == YemenLocalPhoneLength ? YemenCountryCode + digitsOnly : digitsOnly;
-            await Launcher.Default.OpenAsync($"https://wa.me/{international}?text={Uri.EscapeDataString(message)}");
+            string whatsappMessage = _messageTemplateService.AppendWhatsAppSignature(message);
+            await Launcher.Default.OpenAsync($"https://wa.me/{international}?text={Uri.EscapeDataString(whatsappMessage)}");
         }
         catch (Exception)
         {
@@ -656,7 +673,7 @@ public partial class CustomerStatementPage : ContentPage
     private async void OnBackTapped(object? sender, TappedEventArgs e)
     {
         DeleteGeneratedPdfFile();
-        await Navigation.PopAsync();
+        await Navigation.PopAsync(false);
     }
 
     private static Color GetColorResource(string key)

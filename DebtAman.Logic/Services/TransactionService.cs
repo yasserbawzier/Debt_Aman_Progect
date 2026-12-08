@@ -90,6 +90,19 @@ public class TransactionService
         return (totalInvoices, totalPayments, totalInvoices - totalPayments);
     }
 
+    /// <summary>
+    /// يحسب الملخص المفتوح فقط للعميل باستخدام دالة الملخص الحالية دون جمع الفواتير أو السندات المغلقة:
+    /// يرجع قيمة الفواتير المتبقية عليه، وقيمة السندات غير المغلقة التي له، والرصيد الصافي.
+    /// </summary>
+    public async Task<(decimal OpenInvoices, decimal OpenPayments, decimal Balance)> GetCustomerOpenSummaryAsync(string customerId)
+    {
+        // نعتمد على الرصيد الصافي المحسوب بـ SUM مع التوزيع التلقائي (FIFO) للفواتير والسندات.
+        (_, _, decimal balance) = await GetCustomerSummaryAsync(customerId);
+        decimal openInvoices = balance > 0m ? balance : 0m;
+        decimal openPayments = balance < 0m ? Math.Abs(balance) : 0m;
+        return (openInvoices, openPayments, balance);
+    }
+
     private static TransactionQuery NormalizeQuery(TransactionQuery query)
     {
         return new TransactionQuery

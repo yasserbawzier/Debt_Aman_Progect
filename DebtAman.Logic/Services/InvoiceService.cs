@@ -71,6 +71,51 @@ public class InvoiceService
     }
 
     /// <summary>
+    /// يتحقق هل إضافة فاتورة بالمبلغ المحدد ستتجاوز الحد الائتماني للعميل،
+    /// ويرجع رسالة تنبيه عربية واضحة إذا وُجد تجاوز أو null إذا كان ضمن الحد المسموح.
+    /// </summary>
+    public string? BuildCreditLimitWarningMessage(Customer customer, decimal invoiceAmount)
+    {
+        if (customer is null || customer.CreditLimit <= 0m || invoiceAmount <= 0m)
+        {
+            return null;
+        }
+
+        decimal projectedBalance = customer.Balance + invoiceAmount;
+        if (projectedBalance <= customer.CreditLimit)
+        {
+            return null;
+        }
+
+        decimal exceededBy = projectedBalance - customer.CreditLimit;
+        return $"ستتجاوز هذه الفاتورة سقف الدين المسموح للعميل «{customer.Name}».\n\n" +
+               $"• سقف الدين: {customer.CreditLimit:N0} ر.ي\n" +
+               $"• الرصيد بعد الفاتورة: {projectedBalance:N0} ر.ي\n" +
+               $"• مقدار التجاوز: {exceededBy:N0} ر.ي\n\n" +
+               "هل تريد المتابعة وحفظ الفاتورة رغم التجاوز؟";
+    }
+
+    /// <summary>
+    /// يتحقق من تجاوز الحد الائتماني لفاتورة تفصيلية بعد حساب إجمالي أصنافها في طبقة المنطق.
+    /// </summary>
+    public string? BuildDetailedCreditLimitWarningMessage(Customer customer, List<InvoiceItem> items)
+    {
+        if (items is null || items.Count == 0)
+        {
+            return null;
+        }
+
+        decimal total = 0m;
+        foreach (InvoiceItem item in items)
+        {
+            total += item.Quantity * item.UnitPrice;
+        }
+
+        decimal roundedTotal = Math.Round(total, 0, MidpointRounding.AwayFromZero);
+        return BuildCreditLimitWarningMessage(customer, roundedTotal);
+    }
+
+    /// <summary>
     /// يجلب فاتورة نشطة واحدة بمعرّفها مع أصنافها إذا كانت تفصيلية.
     /// </summary>
     public async Task<Invoice?> GetByIdWithItemsAsync(string invoiceId)

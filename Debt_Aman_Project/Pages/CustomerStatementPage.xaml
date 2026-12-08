@@ -51,9 +51,9 @@
             </Grid>
         </Border>
 
-        <!-- 2. المحتوى الرئيسي: الرصيد + الإجماليات + شريط التاريخ والفلترة + قائمة حركات العميل -->
+        <!-- 2. المحتوى الرئيسي: بطاقة الرصيد + شريط التاريخ والفلترة + قائمة حركات العميل -->
         <Grid Grid.Row="1"
-              RowDefinitions="Auto,Auto,Auto,Auto,*"
+              RowDefinitions="Auto,Auto,Auto,*"
               Padding="16,14,16,0"
               RowSpacing="10">
 
@@ -117,49 +117,8 @@
                 </Grid>
             </Border>
 
-            <!-- ب) بطاقتا إجمالي الفواتير وإجمالي السداد -->
-            <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
-                <Border Grid.Column="0"
-                        BackgroundColor="{StaticResource LightSurfaceLowest}"
-                        Stroke="{StaticResource LightOutlineVariant}"
-                        StrokeThickness="1"
-                        StrokeShape="RoundRectangle 14"
-                        Padding="12,10">
-                    <VerticalStackLayout Spacing="2">
-                        <Label Text="إجمالي الفواتير"
-                               FontFamily="CairoRegular"
-                               FontSize="12"
-                               TextColor="{StaticResource LightOnSurfaceVariant}" />
-                        <Label x:Name="TotalInvoicesLabel"
-                               Text="0 ر.ي"
-                               FontFamily="CairoExtraBold"
-                               FontSize="16"
-                               TextColor="{StaticResource ErrorRed}" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <Border Grid.Column="1"
-                        BackgroundColor="{StaticResource LightSurfaceLowest}"
-                        Stroke="{StaticResource LightOutlineVariant}"
-                        StrokeThickness="1"
-                        StrokeShape="RoundRectangle 14"
-                        Padding="12,10">
-                    <VerticalStackLayout Spacing="2">
-                        <Label Text="إجمالي السداد"
-                               FontFamily="CairoRegular"
-                               FontSize="12"
-                               TextColor="{StaticResource LightOnSurfaceVariant}" />
-                        <Label x:Name="TotalPaymentsLabel"
-                               Text="0 ر.ي"
-                               FontFamily="CairoExtraBold"
-                               FontSize="16"
-                               TextColor="{StaticResource SuccessGreen}" />
-                    </VerticalStackLayout>
-                </Border>
-            </Grid>
-
-            <!-- ج) شريط التاريخ (من - إلى بعنوان صغير أعلى كل مربع ليظهر التاريخ كاملاً) وزر غير المسددة -->
-            <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+            <!-- ب) شريط التاريخ (من - إلى بعنوان صغير أعلى كل مربع ليظهر التاريخ كاملاً) وزر غير المسددة -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="6">
                 <!-- من تاريخ -->
                 <VerticalStackLayout Grid.Column="0" Spacing="3">
                     <Label Text="من"
@@ -244,8 +203,8 @@
                 </VerticalStackLayout>
             </Grid>
 
-            <!-- د) عنوان تفاصيل الحركات مع عداد الحركات -->
-            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" VerticalOptions="Center" Margin="2,2,2,0">
+            <!-- ج) عنوان تفاصيل الحركات مع عداد الحركات -->
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" VerticalOptions="Center" Margin="2,2,2,0">
                 <Label Grid.Column="0"
                        Text="تفاصيل الحركات"
                        FontFamily="CairoBold"
@@ -266,9 +225,9 @@
                 </Border>
             </Grid>
 
-            <!-- هـ) قائمة حركات العميل باستخدام نفس كنترول TransactionCardControl -->
+            <!-- د) قائمة حركات العميل باستخدام نفس كنترول TransactionCardControl -->
             <CollectionView x:Name="StatementCollectionView"
-                            Grid.Row="4"
+                            Grid.Row="3"
                             SelectionMode="None"
                             VerticalScrollBarVisibility="Never"
                             HorizontalScrollBarVisibility="Never"

@@ -122,25 +122,12 @@
             </Grid>
         </Border>
 
-        <!-- 4. طبقة كنترول تفاصيل سند القبض (تظهر عند الضغط على كرت سند قبض) -->
-        <controls:PaymentBondDetailsControl x:Name="PaymentBondDetailsOverlay"
-                                            Grid.Row="0"
-                                            Grid.RowSpan="3"
-                                            IsVisible="False"
-                                            WhatsAppClicked="OnBondDetailsWhatsAppClicked"
-                                            SmsClicked="OnBondDetailsSmsClicked"
-                                            DeleteClicked="OnBondDetailsDeleteClicked"
-                                            Closed="OnBondDetailsClosed" />
-
-        <!-- 5. طبقة كنترول تفاصيل الفاتورة (تظهر عند الضغط على كرت فاتورة) -->
-        <controls:InvoiceDetailsControl x:Name="InvoiceDetailsOverlay"
-                                        Grid.Row="0"
-                                        Grid.RowSpan="3"
-                                        IsVisible="False"
-                                        WhatsAppClicked="OnInvoiceDetailsWhatsAppClicked"
-                                        SmsClicked="OnInvoiceDetailsSmsClicked"
-                                        DeleteClicked="OnInvoiceDetailsDeleteClicked"
-                                        Closed="OnInvoiceDetailsClosed" />
+        <!-- 4. حاوية النوافذ المنبثقة (تُنشأ كل نافذة عند أول فتح لها فقط لتسريع التنقل) -->
+        <Grid x:Name="OverlaysHost"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              InputTransparent="True"
+              CascadeInputTransparent="False" />
 
     </Grid>
 </ContentPage>

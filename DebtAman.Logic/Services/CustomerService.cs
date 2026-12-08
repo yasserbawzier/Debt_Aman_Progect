@@ -17,6 +17,9 @@ public class CustomerService
     // صيغة التاريخ والوقت القياسية المعتمدة في مخطط قاعدة البيانات.
     private const string IsoDateTimeFormat = "yyyy-MM-ddTHH:mm:ss";
 
+    // عدد الأيام المعتمدة لاعتبار العميل المدين متأخرًا عن السداد.
+    private const int OverdueDaysThreshold = 30;
+
     /// <summary>
     /// يهيئ خدمة العملاء بواجهة مستودع العملاء.
     /// </summary>
@@ -98,6 +101,95 @@ public class CustomerService
 
         // نطلب الصفحة من مستودع العملاء ونرجعها للواجهة.
         return await _customerRepository.GetPagedAsync(pageNumber, pageSize);
+    }
+
+    /// <summary>
+    /// يجلب دفعة (20 عميلًا) حسب الفلتر والترتيب المختار أو حسب نص البحث إذا وُجد.
+    /// </summary>
+    public async Task<List<Customer>> GetFilteredAsync(
+        CustomerListFilter filter,
+        string? searchText,
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize)
+    {
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            return await SearchAsync(searchText, pageNumber, pageSize);
+        }
+
+        ValidatePaging(pageNumber, pageSize);
+        string? overdueCutoffIso = filter == CustomerListFilter.Overdue30Days
+            ? DateTime.Now.AddDays(-OverdueDaysThreshold).ToString(IsoDateTimeFormat)
+            : null;
+
+        return await _customerRepository.GetFilteredPagedAsync(filter, pageNumber, pageSize, overdueCutoffIso);
+    }
+
+    /// <summary>
+    /// يجلب جميع العملاء المدينين مرتبين من الأعلى دينًا لتصدير تقرير الديون الشامل PDF.
+    /// </summary>
+    public async Task<List<Customer>> GetAllDebtorsForReportAsync()
+    {
+        return await _customerRepository.GetAllDebtorsForReportAsync();
+    }
+
+    /// <summary>
+    /// يجلب جميع العملاء الذين لهم فلوس مرتبين من الأكثر رصيدًا دائنًا لتصدير التقرير الشامل PDF.
+    /// </summary>
+    public async Task<List<Customer>> GetAllCreditorsForReportAsync()
+    {
+        return await _customerRepository.GetAllCreditorsForReportAsync();
+    }
+
+    /// <summary>
+    /// يحسب نص تاريخ آخر سداد للعميل والمدة المنقضية بشكل منفصل وهل يُعدّ متأخرًا عن السداد (أكثر من 30 يومًا وعليه دين).
+    /// </summary>
+    public (string DateText, string ElapsedText, bool IsOverdue) BuildLastPaymentStatus(Customer customer)
+    {
+        if (!string.IsNullOrWhiteSpace(customer.LastPaymentDate) &&
+            DateTime.TryParse(customer.LastPaymentDate, out DateTime parsedPaymentDate))
+        {
+            int daysSincePayment = Math.Max(0, (DateTime.Today - parsedPaymentDate.Date).Days);
+            bool isOverdue = customer.Balance > 0m && daysSincePayment >= OverdueDaysThreshold;
+            string dateLabel = FormatArabicSlashDate(parsedPaymentDate);
+            string dateText = $"آخر سداد بتاريخ {dateLabel}";
+
+            if (daysSincePayment == 0)
+            {
+                return (dateText, "اليوم", false);
+            }
+
+            string elapsedText = isOverdue ? $"متأخر • قبل {daysSincePayment} يوم" : $"قبل {daysSincePayment} يوم";
+            return (dateText, elapsedText, isOverdue);
+        }
+
+        if (customer.Balance > 0m && DateTime.TryParse(customer.CreatedAt, out DateTime createdDate))
+        {
+            int daysSinceCreated = Math.Max(0, (DateTime.Today - createdDate.Date).Days);
+            bool isOverdue = daysSinceCreated >= OverdueDaysThreshold;
+            string elapsedText = daysSinceCreated == 0 ? "عميل جديد اليوم" : $"منذ {daysSinceCreated} يوم";
+            return ("لم يسدّد بعد", elapsedText, isOverdue);
+        }
+
+        return ("لا توجد دفعات سداد مسجلة", string.Empty, false);
+    }
+
+    /// <summary>
+    /// ينسّق التاريخ بصيغة yyyy/MM/dd بالأرقام العربية (مثل ٢٠٢٦/١٢/٠٧).
+    /// </summary>
+    private static string FormatArabicSlashDate(DateTime date)
+    {
+        string raw = date.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
+        char[] chars = raw.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] >= '0' && chars[i] <= '9')
+            {
+                chars[i] = (char)('٠' + (chars[i] - '0'));
+            }
+        }
+
+        return new string(chars);
     }
 
     /// <summary>
@@ -271,7 +363,7 @@ public class CustomerService
         // نمنع إدخال حد ائتماني سالب.
         if (customer.CreditLimit < PagingConstants.MinimumCreditLimit)
         {
-            throw new ArgumentException("الحد الائتماني لا يمكن أن يكون أقل من صفر.", nameof(customer));
+            throw new ArgumentException("سقف الدين لا يمكن أن يكون أقل من صفر.", nameof(customer));
         }
 
         // نزيل المسافات الزائدة من الاسم، ونحوّل أرقام الهاتف إلى إنجليزية (أو null إن كان فارغًا).

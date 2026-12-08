@@ -14,6 +14,11 @@ public class MessageTemplateService
     // طول الجزء الخاص بالتاريخ (yyyy-MM-dd) في نصوص ISO8601.
     private const int IsoDatePrefixLength = 10;
 
+    // ثوابت توقيع رسائل الواتساب (الخط الفاصل ورابط الموقع ورابط واتساب التواصل المباشر).
+    private const string WhatsAppSignatureSeparator = "———————————————————";
+    private const string AppWebsiteUrl = "https://debtaman.com/";
+    private const string AppSupportWhatsAppUrl = "https://wa.me/967736664065";
+
     /// <summary>
     /// القالب الافتراضي لرسالة سند القبض بالريال اليمني.
     /// </summary>
@@ -127,6 +132,24 @@ public class MessageTemplateService
             .Replace("{الرصيد}", $"{displayAmount:N0}")
             .Replace("{حالة_الرصيد}", balanceStatus)
             .Replace("{اسم_المتجر}", safeStore);
+    }
+
+    /// <summary>
+    /// يلحق توقيع التطبيق ورابط التحميل ورابط واتساب التواصل بأسفل رسائل الواتساب فقط.
+    /// </summary>
+    public string AppendWhatsAppSignature(string message)
+    {
+        string baseMessage = (message ?? string.Empty).TrimEnd();
+        string signature = string.Join(
+            Environment.NewLine,
+            WhatsAppSignatureSeparator,
+            "— أُرسلت عبر تطبيق أمان الديون",
+            $"لتحميل التطبيق: {AppWebsiteUrl}",
+            $"للتواصل: {AppSupportWhatsAppUrl}");
+
+        return string.IsNullOrEmpty(baseMessage)
+            ? signature
+            : $"{baseMessage}{Environment.NewLine}{signature}";
     }
 
     /// <summary>

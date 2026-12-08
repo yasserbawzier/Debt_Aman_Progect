@@ -109,7 +109,7 @@
                                        TextColor="{StaticResource LightPrimary}"
                                        HorizontalTextAlignment="Center" />
 
-                                <Label Text="أضف بيانات العميل والحد الائتماني لبدء تتبع الحساب"
+                                <Label Text="أدخل بيانات العميل لفتح حساب له"
                                        FontFamily="CairoRegular"
                                        FontSize="12"
                                        TextColor="{StaticResource LightOnSurfaceVariant}"
@@ -225,7 +225,7 @@
                                                   Fill="{StaticResource LightOnSurfaceVariant}"
                                                   Aspect="Uniform"
                                                   VerticalOptions="Center" />
-                                            <Label Text="الحد الائتماني"
+                                            <Label Text="سقف الدين"
                                                    FontFamily="CairoBold"
                                                    FontSize="13"
                                                    TextColor="{StaticResource LightOnSurface}" />

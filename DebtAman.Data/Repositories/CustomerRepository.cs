@@ -25,7 +25,8 @@ public class CustomerRepository
             c."CreatedAt",
             c."UpdatedAt",
             COALESCE((SELECT SUM(i."Total") FROM "Invoices" i WHERE i."CustomerId" = c."id" AND i."IsDeleted" = 0), 0)
-            - COALESCE((SELECT SUM(p."Amount") FROM "PaymentBonds" p WHERE p."CustomerId" = c."id" AND p."IsDeleted" = 0), 0) AS "Balance"
+            - COALESCE((SELECT SUM(p."Amount") FROM "PaymentBonds" p WHERE p."CustomerId" = c."id" AND p."IsDeleted" = 0), 0) AS "Balance",
+            (SELECT MAX(p."IssueDate") FROM "PaymentBonds" p WHERE p."CustomerId" = c."id" AND p."IsDeleted" = 0) AS "LastPaymentDate"
         FROM "Customers" c
         """;
 
@@ -36,11 +37,56 @@ public class CustomerRepository
         WHERE "IsDeleted" = 0;
         """;
 
-    // استعلام جلب العملاء النشطين مع رصيدهم المحسوب بترتيب الأحدث تحديثًا أولًا مع دعم الصفحات.
+    // استعلام جلب جميع العملاء المدينين لتصدير تقرير الديون الشامل مرتبين من الأعلى دينًا للأقل.
+    private const string SelectAllDebtorsForReportSql = $"""
+        SELECT *
+        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        WHERE t."Balance" > 0
+        ORDER BY t."Balance" DESC, t."Name" ASC;
+        """;
+
+    // استعلام جلب جميع العملاء الذين لهم فلوس (رصيد دائن) مرتبين من أكثر عميل له فلوس أولًا.
+    private const string SelectAllCreditorsForReportSql = $"""
+        SELECT *
+        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        WHERE t."Balance" < 0
+        ORDER BY t."Balance" ASC, t."Name" ASC;
+        """;
     private const string SelectPagedCustomersSql = $"""
         {CustomerSelectColumnsSql}
         WHERE c."IsDeleted" = 0
         ORDER BY c."UpdatedAt" DESC
+        LIMIT @pageSize OFFSET @offset;
+        """;
+
+    // استعلام جلب العملاء المدينين فقط مرتبين من الأعلى دينًا إلى الأقل (20 بـ 20).
+    private const string SelectHighestDebtCustomersSql = $"""
+        SELECT *
+        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        WHERE t."Balance" > 0
+        ORDER BY t."Balance" DESC, t."UpdatedAt" DESC
+        LIMIT @pageSize OFFSET @offset;
+        """;
+
+    // استعلام جلب العملاء الذين لهم فلوس مرتبين من أكثر شخص له فلوس (الأكثر سالبية أولًا) (20 بـ 20).
+    private const string SelectHighestCreditCustomersSql = $"""
+        SELECT *
+        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        WHERE t."Balance" < 0
+        ORDER BY t."Balance" ASC, t."UpdatedAt" DESC
+        LIMIT @pageSize OFFSET @offset;
+        """;
+
+    // استعلام جلب العملاء المدينين المتأخرين عن السداد لأكثر من 30 يومًا مرتبين بالأعلى دينًا (20 بـ 20).
+    private const string SelectOverdueCustomersSql = $"""
+        SELECT *
+        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        WHERE t."Balance" > 0
+          AND COALESCE(
+                (SELECT MAX(p."IssueDate") FROM "PaymentBonds" p WHERE p."CustomerId" = t."id" AND p."IsDeleted" = 0),
+                t."CreatedAt"
+              ) <= @overdueCutoff
+        ORDER BY t."Balance" DESC, t."UpdatedAt" DESC
         LIMIT @pageSize OFFSET @offset;
         """;
 
@@ -176,6 +222,71 @@ public class CustomerRepository
 
         // نقرأ النتائج ونحوّلها إلى قائمة عملاء.
         return await ReadCustomersAsync(command);
+    }
+
+    /// <summary>
+    /// يجلب صفحة (20 سجلًا) من العملاء النشطين وفق الفلتر والترتيب المختار مباشرة من SQLite.
+    /// </summary>
+    public async Task<List<Customer>> GetFilteredPagedAsync(
+        CustomerListFilter filter,
+        int pageNumber,
+        int pageSize,
+        string? overdueCutoffIso = null)
+    {
+        if (filter == CustomerListFilter.All)
+        {
+            return await GetPagedAsync(pageNumber, pageSize);
+        }
+
+        int offset = (pageNumber - 1) * pageSize;
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = GetFilterSql(filter);
+        command.Parameters.AddWithValue("@pageSize", pageSize);
+        command.Parameters.AddWithValue("@offset", offset);
+
+        if (filter == CustomerListFilter.Overdue30Days)
+        {
+            command.Parameters.AddWithValue("@overdueCutoff", overdueCutoffIso ?? string.Empty);
+        }
+
+        return await ReadCustomersAsync(command);
+    }
+
+    /// <summary>
+    /// يجلب جميع العملاء الذين عليهم ديون (Balance أكبر من 0) مرتبين من الأعلى دينًا لتوليد تقرير PDF الشامل.
+    /// </summary>
+    public async Task<List<Customer>> GetAllDebtorsForReportAsync()
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = SelectAllDebtorsForReportSql;
+        return await ReadCustomersAsync(command);
+    }
+
+    /// <summary>
+    /// يجلب جميع العملاء الذين لهم فلوس (Balance أصغر من 0) مرتبين من أكثر عميل له فلوس لتوليد التقرير الشامل.
+    /// </summary>
+    public async Task<List<Customer>> GetAllCreditorsForReportAsync()
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = SelectAllCreditorsForReportSql;
+        return await ReadCustomersAsync(command);
+    }
+
+    /// <summary>
+    /// يختار استعلام SQLite المناسب لكل نوع فلتر عملاء.
+    /// </summary>
+    private static string GetFilterSql(CustomerListFilter filter)
+    {
+        return filter switch
+        {
+            CustomerListFilter.HighestDebt => SelectHighestDebtCustomersSql,
+            CustomerListFilter.HighestCredit => SelectHighestCreditCustomersSql,
+            CustomerListFilter.Overdue30Days => SelectOverdueCustomersSql,
+            _ => SelectPagedCustomersSql
+        };
     }
 
     /// <summary>
@@ -415,7 +526,9 @@ public class CustomerRepository
             // العمود 6: تاريخ آخر تحديث.
             UpdatedAt = reader.GetString(6),
             // العمود 7: الرصيد المحسوب لحظيًا من قاعدة البيانات كقيمة decimal دقيقة.
-            Balance = reader.IsDBNull(7) ? 0m : Convert.ToDecimal(reader.GetInt64(7))
+            Balance = reader.IsDBNull(7) ? 0m : Convert.ToDecimal(reader.GetInt64(7)),
+            // العمود 8: تاريخ آخر دفعة سداد نشطة للعميل (أو null إذا لم يسدّد بعد).
+            LastPaymentDate = reader.IsDBNull(8) ? null : reader.GetString(8)
         };
     }
 }

@@ -224,7 +224,7 @@
                                                   Fill="{StaticResource LightOnSurfaceVariant}"
                                                   Aspect="Uniform"
                                                   VerticalOptions="Center" />
-                                            <Label Text="الحد الائتماني"
+                                            <Label Text="سقف الدين"
                                                    FontFamily="CairoRegular"
                                                    FontSize="12"
                                                    TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -237,6 +237,37 @@
                                     </VerticalStackLayout>
                                 </Border>
                             </Grid>
+
+                            <!-- شريط حالة آخر سداد: التاريخ يمينًا والمدة المنقضية يسارًا في سطر واحد -->
+                            <Border x:Name="LastPaymentBanner"
+                                    BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                    Stroke="{StaticResource LightOutlineVariant}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    Padding="12,9">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" VerticalOptions="Center">
+                                    <Path x:Name="LastPaymentIconPath"
+                                          Grid.Column="0"
+                                          WidthRequest="15"
+                                          HeightRequest="15"
+                                          Fill="{StaticResource LightOnSurfaceVariant}"
+                                          Aspect="Uniform"
+                                          VerticalOptions="Center" />
+                                    <Label x:Name="LastPaymentLabel"
+                                           Grid.Column="1"
+                                           FontFamily="CairoSemiBold"
+                                           FontSize="12"
+                                           TextColor="{StaticResource LightOnSurface}"
+                                           VerticalOptions="Center" />
+                                    <Label x:Name="LastPaymentElapsedLabel"
+                                           Grid.Column="2"
+                                           FontFamily="CairoBold"
+                                           FontSize="12"
+                                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                                           HorizontalTextAlignment="End"
+                                           VerticalOptions="Center" />
+                                </Grid>
+                            </Border>
 
                             <!-- زر الاتصال المباشر -->
                             <Border BackgroundColor="{StaticResource LightPrimary}"

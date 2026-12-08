@@ -36,6 +36,11 @@ public partial class TransactionsPage : ContentPage
     private bool _isLoading;
     private bool _hasMoreItems = true;
     private bool _isDatabaseReady;
+    private int _reloadVersion;
+
+    // مراجع النوافذ المنبثقة المُنشأة عند الحاجة فقط (Lazy) لتخفيف شجرة الواجهة وتسريع التنقل.
+    private PaymentBondDetailsControl? _paymentBondDetailsOverlay;
+    private InvoiceDetailsControl? _invoiceDetailsOverlay;
 
     /// <summary>
     /// يهيئ صفحة الحركات ويستقبل خدمات طبقة المنطق عبر Dependency Injection.
@@ -88,6 +93,9 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async Task EnsureDatabaseReadyAndLoadAsync()
     {
+        // نسمح لـ Shell بعرض الشاشة فورًا قبل تشغيل استعلامات SQLite ليكون الانتقال لحظيًا.
+        await Task.Yield();
+
         try
         {
             if (!_isDatabaseReady)
@@ -96,8 +104,21 @@ public partial class TransactionsPage : ContentPage
                 _isDatabaseReady = true;
             }
 
-            await RefreshHeaderCountAsync();
-            await ReloadTransactionsAsync();
+            int version = ++_reloadVersion;
+            string searchQuery = _currentSearchQuery;
+            var firstQuery = BuildQuery(PagingConstants.FirstPageNumber, searchQuery);
+
+            Task<int> countTask = Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery));
+            Task<List<TransactionItem>> batchTask = Task.Run(() => _transactionService.GetPagedAsync(firstQuery));
+
+            await Task.WhenAll(countTask, batchTask);
+            if (version != _reloadVersion)
+            {
+                return;
+            }
+
+            HeaderControl.Load(PageTitle, $"{countTask.Result} حركات مسجلة");
+            ApplyFirstBatchSmart(batchTask.Result);
         }
         catch (Exception)
         {
@@ -110,24 +131,91 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async Task RefreshHeaderCountAsync()
     {
-        int totalCount = await _transactionService.GetTotalCountAsync(TransactionFilter.All, _currentSearchQuery);
+        string searchQuery = _currentSearchQuery;
+        int totalCount = await Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery));
         HeaderControl.Load(PageTitle, $"{totalCount} حركات مسجلة");
     }
 
     /// <summary>
-    /// يصفّر القائمة ويعيد تحميل الدفعة الأولى (20 حركة) من قاعدة البيانات.
+    /// يعيد تحميل الدفعة الأولى (20 حركة) على خيط خلفي ويحدّث القائمة بذكاء بدون إعادة رسم البطاقات غير المتغيرة.
     /// </summary>
     private async Task ReloadTransactionsAsync()
     {
-        _currentPage = PagingConstants.FirstPageNumber;
-        _hasMoreItems = true;
-        _displayedTransactions.Clear();
+        int version = ++_reloadVersion;
+        var firstQuery = BuildQuery(PagingConstants.FirstPageNumber, _currentSearchQuery);
 
-        await LoadNextPageAsync();
+        List<TransactionItem> firstBatch = await Task.Run(() => _transactionService.GetPagedAsync(firstQuery));
+        if (version != _reloadVersion)
+        {
+            return;
+        }
+
+        ApplyFirstBatchSmart(firstBatch);
     }
 
     /// <summary>
-    /// يحمّل الدفعة التالية (20 حركة) من قاعدة البيانات ويضيفها أسفل القائمة الحالية.
+    /// يحدّث قائمة الحركات في موضعها دون استدعاء Clear غير الضروري لتسريع التنقل بين التبويبات.
+    /// </summary>
+    private void ApplyFirstBatchSmart(List<TransactionItem> firstBatch)
+    {
+        _currentPage = PagingConstants.FirstPageNumber + 1;
+        _hasMoreItems = firstBatch.Count == PagingConstants.DefaultPageSize;
+
+        if (firstBatch.Count == 0)
+        {
+            if (_displayedTransactions.Count > 0)
+            {
+                _displayedTransactions.Clear();
+            }
+
+            return;
+        }
+
+        int sharedCount = Math.Min(_displayedTransactions.Count, firstBatch.Count);
+        for (int i = 0; i < sharedCount; i++)
+        {
+            if (!IsSameTransaction(_displayedTransactions[i], firstBatch[i]))
+            {
+                _displayedTransactions[i] = firstBatch[i];
+            }
+        }
+
+        for (int i = sharedCount; i < firstBatch.Count; i++)
+        {
+            _displayedTransactions.Add(firstBatch[i]);
+        }
+
+        while (_displayedTransactions.Count > firstBatch.Count)
+        {
+            _displayedTransactions.RemoveAt(_displayedTransactions.Count - 1);
+        }
+    }
+
+    private static bool IsSameTransaction(TransactionItem a, TransactionItem b)
+    {
+        return string.Equals(a.Id, b.Id, StringComparison.Ordinal)
+            && a.Type == b.Type
+            && a.Number == b.Number
+            && a.Amount == b.Amount
+            && a.SettledAmount == b.SettledAmount
+            && string.Equals(a.CustomerName, b.CustomerName, StringComparison.Ordinal)
+            && string.Equals(a.Notes, b.Notes, StringComparison.Ordinal)
+            && string.Equals(a.IssueDate, b.IssueDate, StringComparison.Ordinal);
+    }
+
+    private static TransactionQuery BuildQuery(int pageNumber, string searchText)
+    {
+        return new TransactionQuery
+        {
+            Filter = TransactionFilter.All,
+            SearchText = searchText,
+            PageNumber = pageNumber,
+            PageSize = PagingConstants.DefaultPageSize
+        };
+    }
+
+    /// <summary>
+    /// يحمّل الدفعة التالية (20 حركة) من قاعدة البيانات على خيط خلفي ويضيفها أسفل القائمة الحالية.
     /// </summary>
     private async Task LoadNextPageAsync()
     {
@@ -137,17 +225,17 @@ public partial class TransactionsPage : ContentPage
         }
 
         _isLoading = true;
+        int version = _reloadVersion;
+        var query = BuildQuery(_currentPage, _currentSearchQuery);
+
         try
         {
-            var query = new TransactionQuery
+            List<TransactionItem> batch = await Task.Run(() => _transactionService.GetPagedAsync(query));
+            if (version != _reloadVersion)
             {
-                Filter = TransactionFilter.All,
-                SearchText = _currentSearchQuery,
-                PageNumber = _currentPage,
-                PageSize = PagingConstants.DefaultPageSize
-            };
+                return;
+            }
 
-            List<TransactionItem> batch = await _transactionService.GetPagedAsync(query);
             foreach (TransactionItem item in batch)
             {
                 _displayedTransactions.Add(item);
@@ -204,6 +292,38 @@ public partial class TransactionsPage : ContentPage
     /// <summary>
     /// يُستدعى عند الضغط على بطاقة حركة؛ يفتح كنترول تفاصيل الفاتورة أو كنترول تفاصيل السند حسب النوع.
     /// </summary>
+    private PaymentBondDetailsControl EnsurePaymentBondDetailsOverlay()
+    {
+        if (_paymentBondDetailsOverlay is not null)
+        {
+            return _paymentBondDetailsOverlay;
+        }
+
+        _paymentBondDetailsOverlay = new PaymentBondDetailsControl { IsVisible = false };
+        _paymentBondDetailsOverlay.WhatsAppClicked += OnBondDetailsWhatsAppClicked;
+        _paymentBondDetailsOverlay.SmsClicked += OnBondDetailsSmsClicked;
+        _paymentBondDetailsOverlay.DeleteClicked += OnBondDetailsDeleteClicked;
+        _paymentBondDetailsOverlay.Closed += OnBondDetailsClosed;
+        OverlaysHost.Children.Add(_paymentBondDetailsOverlay);
+        return _paymentBondDetailsOverlay;
+    }
+
+    private InvoiceDetailsControl EnsureInvoiceDetailsOverlay()
+    {
+        if (_invoiceDetailsOverlay is not null)
+        {
+            return _invoiceDetailsOverlay;
+        }
+
+        _invoiceDetailsOverlay = new InvoiceDetailsControl { IsVisible = false };
+        _invoiceDetailsOverlay.WhatsAppClicked += OnInvoiceDetailsWhatsAppClicked;
+        _invoiceDetailsOverlay.SmsClicked += OnInvoiceDetailsSmsClicked;
+        _invoiceDetailsOverlay.DeleteClicked += OnInvoiceDetailsDeleteClicked;
+        _invoiceDetailsOverlay.Closed += OnInvoiceDetailsClosed;
+        OverlaysHost.Children.Add(_invoiceDetailsOverlay);
+        return _invoiceDetailsOverlay;
+    }
+
     private async void OnTransactionCardClicked(object? sender, TransactionItem item)
     {
         if (item.Type == TransactionType.Invoice)
@@ -213,8 +333,9 @@ public partial class TransactionsPage : ContentPage
         }
 
         // نفتح النافذة المنبثقة لتفاصيل سند القبض ونمرّر لها بيانات السند.
-        PaymentBondDetailsOverlay.IsVisible = true;
-        PaymentBondDetailsOverlay.Load(item);
+        PaymentBondDetailsControl overlay = EnsurePaymentBondDetailsOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(item);
     }
 
     /// <summary>
@@ -231,8 +352,9 @@ public partial class TransactionsPage : ContentPage
                 items = fullInvoice?.Items;
             }
 
-            InvoiceDetailsOverlay.IsVisible = true;
-            InvoiceDetailsOverlay.Load(invoiceItem, items);
+            InvoiceDetailsControl overlay = EnsureInvoiceDetailsOverlay();
+            overlay.IsVisible = true;
+            overlay.Load(invoiceItem, items);
         }
         catch (Exception)
         {
@@ -242,7 +364,10 @@ public partial class TransactionsPage : ContentPage
 
     private void OnInvoiceDetailsClosed(object? sender, EventArgs e)
     {
-        InvoiceDetailsOverlay.IsVisible = false;
+        if (_invoiceDetailsOverlay is not null)
+        {
+            _invoiceDetailsOverlay.IsVisible = false;
+        }
     }
 
     /// <summary>
@@ -262,10 +387,11 @@ public partial class TransactionsPage : ContentPage
             string message = _messageTemplateService.FormatInvoiceMessage(
                 MessageTemplateStore.GetInvoiceTemplate(),
                 invoice,
-                InvoiceDetailsOverlay.CurrentItems,
+                _invoiceDetailsOverlay?.CurrentItems,
                 storeName);
+            string whatsappMessage = _messageTemplateService.AppendWhatsAppSignature(message);
             string phone = FormatPhoneForWhatsApp(invoice.CustomerPhone);
-            await Launcher.Default.OpenAsync($"https://wa.me/{phone}?text={Uri.EscapeDataString(message)}");
+            await Launcher.Default.OpenAsync($"https://wa.me/{phone}?text={Uri.EscapeDataString(whatsappMessage)}");
         }
         catch (Exception)
         {
@@ -290,7 +416,7 @@ public partial class TransactionsPage : ContentPage
             string message = _messageTemplateService.FormatInvoiceMessage(
                 MessageTemplateStore.GetInvoiceTemplate(),
                 invoice,
-                InvoiceDetailsOverlay.CurrentItems,
+                _invoiceDetailsOverlay?.CurrentItems,
                 storeName);
             if (Sms.Default.IsComposeSupported)
             {
@@ -325,7 +451,11 @@ public partial class TransactionsPage : ContentPage
         try
         {
             await _invoiceService.SoftDeleteAsync(invoice.Id);
-            InvoiceDetailsOverlay.IsVisible = false;
+            if (_invoiceDetailsOverlay is not null)
+            {
+                _invoiceDetailsOverlay.IsVisible = false;
+            }
+
             await RefreshHeaderCountAsync();
             await ReloadTransactionsAsync();
         }
@@ -337,7 +467,10 @@ public partial class TransactionsPage : ContentPage
 
     private void OnBondDetailsClosed(object? sender, EventArgs e)
     {
-        PaymentBondDetailsOverlay.IsVisible = false;
+        if (_paymentBondDetailsOverlay is not null)
+        {
+            _paymentBondDetailsOverlay.IsVisible = false;
+        }
     }
 
     /// <summary>
@@ -358,8 +491,9 @@ public partial class TransactionsPage : ContentPage
                 MessageTemplateStore.GetReceiptTemplate(),
                 bond,
                 storeName);
+            string whatsappMessage = _messageTemplateService.AppendWhatsAppSignature(message);
             string phone = FormatPhoneForWhatsApp(bond.CustomerPhone);
-            await Launcher.Default.OpenAsync($"https://wa.me/{phone}?text={Uri.EscapeDataString(message)}");
+            await Launcher.Default.OpenAsync($"https://wa.me/{phone}?text={Uri.EscapeDataString(whatsappMessage)}");
         }
         catch (Exception)
         {
@@ -418,7 +552,11 @@ public partial class TransactionsPage : ContentPage
         try
         {
             await _paymentBondService.SoftDeleteAsync(bond.Id);
-            PaymentBondDetailsOverlay.IsVisible = false;
+            if (_paymentBondDetailsOverlay is not null)
+            {
+                _paymentBondDetailsOverlay.IsVisible = false;
+            }
+
             await RefreshHeaderCountAsync();
             await ReloadTransactionsAsync();
         }
@@ -439,7 +577,7 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async void OnClientsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//ClientsPage");
+        await Shell.Current.GoToAsync("//ClientsPage", false);
     }
 
     /// <summary>
@@ -447,19 +585,19 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     protected override bool OnBackButtonPressed()
     {
-        if (InvoiceDetailsOverlay.IsVisible)
+        if (_invoiceDetailsOverlay is { IsVisible: true })
         {
-            InvoiceDetailsOverlay.IsVisible = false;
+            _invoiceDetailsOverlay.IsVisible = false;
             return true;
         }
 
-        if (PaymentBondDetailsOverlay.IsVisible)
+        if (_paymentBondDetailsOverlay is { IsVisible: true })
         {
-            PaymentBondDetailsOverlay.IsVisible = false;
+            _paymentBondDetailsOverlay.IsVisible = false;
             return true;
         }
 
-        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage"));
+        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage", false));
         return true;
     }
 
@@ -468,6 +606,6 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async void OnSettingsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//SettingsPage");
+        await Shell.Current.GoToAsync("//SettingsPage", false);
     }
 }

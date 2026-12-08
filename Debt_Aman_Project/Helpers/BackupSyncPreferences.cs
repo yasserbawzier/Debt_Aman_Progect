@@ -19,7 +19,7 @@ public static class BackupSyncPreferences
     /// </summary>
     public static string GetLastBackupDisplayDate()
     {
-        return Preferences.Default.Get(LastBackupDateKey, "لم تُنشأ بعد");
+        return Preferences.Default.Get(LastBackupDateKey, "لم يتم الحفظ بعد");
     }
 
     /// <summary>

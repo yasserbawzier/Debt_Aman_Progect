@@ -136,6 +136,12 @@ public partial class AddInvoiceControl : ContentView
             return false;
         }
 
+        string? creditWarning = _invoiceService!.BuildCreditLimitWarningMessage(_customer!, amount);
+        if (!await ConfirmCreditLimitIfExceededAsync(creditWarning))
+        {
+            return false;
+        }
+
         var invoice = new Invoice
         {
             CustomerId = _customer!.Id,
@@ -158,6 +164,12 @@ public partial class AddInvoiceControl : ContentView
             return false;
         }
 
+        string? creditWarning = _invoiceService!.BuildDetailedCreditLimitWarningMessage(_customer!, _items);
+        if (!await ConfirmCreditLimitIfExceededAsync(creditWarning))
+        {
+            return false;
+        }
+
         var invoice = new Invoice
         {
             CustomerId = _customer!.Id,
@@ -166,6 +178,29 @@ public partial class AddInvoiceControl : ContentView
         };
 
         return await ExecuteSaveAsync(() => _invoiceService!.AddDetailedAsync(invoice));
+    }
+
+    /// <summary>
+    /// يعرض رسالة تأكيد واضحة للتاجر إذا تجاوزت الفاتورة الحد الائتماني المسموح للعميل.
+    /// </summary>
+    private static async Task<bool> ConfirmCreditLimitIfExceededAsync(string? warningMessage)
+    {
+        if (string.IsNullOrEmpty(warningMessage))
+        {
+            return true;
+        }
+
+        Page? currentPage = Shell.Current?.CurrentPage ?? Application.Current?.Windows.FirstOrDefault()?.Page;
+        if (currentPage is null)
+        {
+            return true;
+        }
+
+        return await currentPage.DisplayAlertAsync(
+            "تنبيه سقف الدين",
+            warningMessage,
+            "حفظ رغم التجاوز",
+            "إلغاء");
     }
 
     /// <summary>

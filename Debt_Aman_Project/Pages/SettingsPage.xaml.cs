@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
@@ -24,20 +25,29 @@ public partial class SettingsPage : ContentPage
     private readonly StoreService _storeService;
     private readonly CloudSyncService _cloudSyncService;
     private readonly AppStartupService _appStartupService;
+    private readonly CustomerService _customerService;
+    private readonly AllDebtsReportPdfService _allDebtsReportPdfService;
     private TemplateKind _activeTemplate = TemplateKind.Receipt;
     private bool _isCloudSyncing;
     private bool _isRefreshingSubscription;
+    private bool _isExportingAllDebtsPdf;
+    private string? _lastAllDebtsPdfPath;
+    private const double BusyOpacity = 0.6;
 
     public SettingsPage(
         StoreService storeService,
         CloudSyncService cloudSyncService,
-        AppStartupService appStartupService)
+        AppStartupService appStartupService,
+        CustomerService customerService,
+        AllDebtsReportPdfService allDebtsReportPdfService)
     {
         InitializeComponent();
 
         _storeService = storeService;
         _cloudSyncService = cloudSyncService;
         _appStartupService = appStartupService;
+        _customerService = customerService;
+        _allDebtsReportPdfService = allDebtsReportPdfService;
 
         InitializeStaticVisuals();
         SelectTemplateTab(TemplateKind.Receipt);
@@ -54,10 +64,18 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async Task LoadStoreInfoAsync()
     {
+        // نسمح برسم صفحة الإعدادات فورًا ثم نقرأ بيانات المتجر والاشتراك على خيط خلفي.
+        await Task.Yield();
+
         try
         {
             await _appStartupService.InitializeAppAsync();
-            Store? store = await _storeService.GetStoreAsync();
+
+            Task<Store?> storeTask = Task.Run(() => _storeService.GetStoreAsync());
+            Task<SubscriptionSummary?> subscriptionTask = Task.Run(() => _cloudSyncService.GetCurrentSubscriptionSummaryAsync());
+            await Task.WhenAll(storeTask, subscriptionTask);
+
+            Store? store = storeTask.Result;
             if (store is not null)
             {
                 StoreNameLabel.Text = store.StoreName;
@@ -66,7 +84,7 @@ public partial class SettingsPage : ContentPage
 
             VersionLabel.Text = $"v{AppInfo.Current.VersionString}";
             LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
-            await LoadSubscriptionInfoAsync();
+            ApplySubscriptionSummaryToUi(subscriptionTask.Result);
         }
         catch (Exception)
         {
@@ -291,6 +309,8 @@ public partial class SettingsPage : ContentPage
         SyncCheckIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
         BackupIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Backup");
         BackupChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        AllDebtsReportIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ReceiptLong");
+        AllDebtsChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
         TemplatesIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
         ReceiptTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Payments");
         InvoiceTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ReceiptLong");
@@ -322,7 +342,7 @@ public partial class SettingsPage : ContentPage
     private async void OnPasswordChangedSuccess(object? sender, EventArgs e)
     {
         ChangePasswordOverlay.IsVisible = false;
-        await DisplayAlertAsync("تم بنجاح", "تم التحقق من الرمز القديم واعتماد الرمز الجديد بنجاح.", "حسناً");
+        await DisplayAlertAsync("تم بنجاح", "تم تغيير الرمز السري بنجاح.", "حسناً");
     }
 
     private void OnChangePasswordCancelled(object? sender, EventArgs e)
@@ -332,6 +352,13 @@ public partial class SettingsPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
+        if (AllDebtsPdfReadyOverlay.IsVisible)
+        {
+            AllDebtsPdfReadyOverlay.IsVisible = false;
+            DeleteAllDebtsPdfFile();
+            return true;
+        }
+
         if (ChangePasswordOverlay.IsVisible)
         {
             ChangePasswordOverlay.IsVisible = false;
@@ -339,8 +366,8 @@ public partial class SettingsPage : ContentPage
             return true;
         }
 
-        // نعيد التاجر إلى شاشة العملاء الرئيسية عند ضغط زر الرجوع بدل إغلاق التطبيق.
-        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage"));
+        // نعيد التاجر إلى شاشة العملاء الرئيسية فورًا عند ضغط زر الرجوع بدل إغلاق التطبيق.
+        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage", false));
         return true;
     }
 
@@ -357,7 +384,7 @@ public partial class SettingsPage : ContentPage
 
         _isCloudSyncing = true;
         string previousDate = LastBackupLabel.Text;
-        LastBackupLabel.Text = "جاري ضغط ورفع النسخة...";
+        LastBackupLabel.Text = "جاري حفظ النسخة على الإنترنت...";
 
         try
         {
@@ -374,7 +401,7 @@ public partial class SettingsPage : ContentPage
             // نحفظ وقت الرفع الراجع من Google Drive ونعتمد مزامنة اليوم التلقائية.
             BackupSyncPreferences.MarkCloudBackupSucceeded(result.UploadedAt);
             LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
-            await DisplayAlertAsync("تمت المزامنة السحابية", $"تم ضغط قاعدة البيانات ورفعها بنجاح باسم:\n{result.FileName}", "حسناً");
+            await DisplayAlertAsync("تمت المزامنة السحابية", "تم حفظ نسخة من حساباتك على الإنترنت بنجاح.", "حسناً");
         }
         finally
         {
@@ -406,7 +433,7 @@ public partial class SettingsPage : ContentPage
         }
         catch (Exception)
         {
-            await DisplayAlertAsync("تنبيه", "تم حفظ النسخة الاحتياطية محليًا داخل مجلد Backups في التطبيق.", "حسناً");
+            await DisplayAlertAsync("تنبيه", "تم حفظ نسخة من حساباتك داخل الجوال بنجاح.", "حسناً");
         }
     }
 
@@ -470,7 +497,7 @@ public partial class SettingsPage : ContentPage
         }
         catch (Exception)
         {
-            await DisplayAlertAsync("تواصل مع المبرمج", "تعذّر فتح تطبيق واتساب. يمكنك التواصل مباشرة على الرقم: 736664065", "حسناً");
+            await DisplayAlertAsync("تواصل مع الدعم الفني", "تعذّر فتح تطبيق واتساب. يمكنك التواصل مباشرة على الرقم: 736664065", "حسناً");
         }
     }
 
@@ -517,7 +544,7 @@ public partial class SettingsPage : ContentPage
         catch (Exception)
         {
             LastBackupLabel.Text = previousDate;
-            await DisplayAlertAsync("تنبيه", "يجب عليك الاتصال بالإنترنت لمزامنة قاعدة البيانات ثم حذفها.", "حسناً");
+            await DisplayAlertAsync("تنبيه", "يرجى تشغيل الإنترنت أولاً لحفظ نسخة من حساباتك قبل حذف الحساب.", "حسناً");
         }
         finally
         {
@@ -525,9 +552,167 @@ public partial class SettingsPage : ContentPage
         }
     }
 
-    private async void OnClientsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//ClientsPage");
+    /// <summary>
+    /// يصدّر تقرير الديون الشامل PDF لجميع العملاء الذين عليهم ديون مع الإجمالي العام للمتجر ويفتحه مباشرة.
+    /// </summary>
+    private async void OnAllDebtsReportTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isExportingAllDebtsPdf)
+        {
+            return;
+        }
 
-    private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//TransactionsPage");
+        _isExportingAllDebtsPdf = true;
+        AllDebtsReportRow.Opacity = BusyOpacity;
+
+        try
+        {
+            DeleteAllDebtsPdfFile();
+
+            Store? store = await _storeService.GetStoreAsync();
+            List<Customer> debtors = await _customerService.GetAllDebtorsForReportAsync();
+            List<Customer> creditors = await _customerService.GetAllCreditorsForReportAsync();
+            decimal totalDebt = debtors.Sum(c => c.Balance);
+            decimal totalCredit = creditors.Sum(c => Math.Abs(c.Balance));
+
+            string? cairoRegular = await TryLoadPackageAssetBase64Async("Cairo-Regular.ttf");
+            string? cairoBold = await TryLoadPackageAssetBase64Async("Cairo-Bold.ttf");
+            byte[]? logoBytes = await TryLoadPackageAssetBytesAsync("app_logo_pdf.png");
+
+            var reportData = new AllDebtsReportData
+            {
+                StoreName = string.IsNullOrWhiteSpace(store?.StoreName) ? "أمان الديون" : store.StoreName,
+                StorePhone = store?.StorePhone ?? string.Empty,
+                GeneratedAt = DateTime.Now,
+                Debtors = debtors,
+                TotalDebt = totalDebt,
+                Creditors = creditors,
+                TotalCredit = totalCredit,
+                LogoBytes = logoBytes
+            };
+
+            string pdfPath = System.IO.Path.Combine(FileSystem.CacheDirectory, $"تقرير_الديون_الشامل_{DateTime.Now:yyyyMMdd_HHmmss}.pdf");
+            string html = _allDebtsReportPdfService.BuildReportHtml(reportData, cairoRegular, cairoBold);
+            await PlatformPdfExporter.ExportHtmlToPdfAsync(html, pdfPath);
+            _lastAllDebtsPdfPath = pdfPath;
+
+            AllDebtsPdfReadyOverlay.Load("تقرير الديون الشامل");
+            AllDebtsPdfReadyOverlay.IsVisible = true;
+            await OpenAllDebtsPdfAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"فشل تصدير تقرير الديون الشامل PDF: {ex}");
+            await DisplayAlertAsync("تنبيه", "تعذّر إنشاء تقرير الديون الشامل PDF. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            AllDebtsReportRow.Opacity = 1;
+            _isExportingAllDebtsPdf = false;
+        }
+    }
+
+    private async void OnAllDebtsPdfShareRequested(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrEmpty(_lastAllDebtsPdfPath) || !File.Exists(_lastAllDebtsPdfPath))
+        {
+            await DisplayAlertAsync("تنبيه", "ملف التقرير غير متوفر حاليًا. يرجى التصدير مرة أخرى.", "حسناً");
+            return;
+        }
+
+        try
+        {
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = "مشاركة تقرير الديون الشامل",
+                File = new ShareFile(_lastAllDebtsPdfPath)
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"فشل مشاركة تقرير الديون PDF: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر فتح نافذة المشاركة على هذا الجهاز.", "حسناً");
+        }
+    }
+
+    private async void OnAllDebtsPdfViewRequested(object? sender, EventArgs e) => await OpenAllDebtsPdfAsync();
+
+    private void OnAllDebtsPdfOverlayDismissed(object? sender, EventArgs e)
+    {
+        AllDebtsPdfReadyOverlay.IsVisible = false;
+        DeleteAllDebtsPdfFile();
+    }
+
+    private async Task OpenAllDebtsPdfAsync()
+    {
+        if (string.IsNullOrEmpty(_lastAllDebtsPdfPath) || !File.Exists(_lastAllDebtsPdfPath))
+        {
+            return;
+        }
+
+        try
+        {
+            await Launcher.Default.OpenAsync(new OpenFileRequest
+            {
+                Title = "تقرير الديون الشامل",
+                File = new ReadOnlyFile(_lastAllDebtsPdfPath)
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر فتح عارض PDF لتقرير الديون: {ex.Message}");
+        }
+    }
+
+    private static async Task<string?> TryLoadPackageAssetBase64Async(string assetFileName)
+    {
+        byte[]? bytes = await TryLoadPackageAssetBytesAsync(assetFileName);
+        return bytes is { Length: > 0 } ? Convert.ToBase64String(bytes) : null;
+    }
+
+    private static async Task<byte[]?> TryLoadPackageAssetBytesAsync(string assetFileName)
+    {
+        try
+        {
+            await using Stream stream = await FileSystem.OpenAppPackageFileAsync(assetFileName);
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            return memory.ToArray();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر قراءة ملف المورد {assetFileName}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private void DeleteAllDebtsPdfFile()
+    {
+        if (string.IsNullOrEmpty(_lastAllDebtsPdfPath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(_lastAllDebtsPdfPath))
+            {
+                File.Delete(_lastAllDebtsPdfPath);
+            }
+        }
+        catch (IOException ex)
+        {
+            Debug.WriteLine($"تعذّر حذف ملف تقرير الديون المؤقت: {ex.Message}");
+        }
+        finally
+        {
+            _lastAllDebtsPdfPath = null;
+        }
+    }
+
+    private async void OnClientsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//ClientsPage", false);
+
+    private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//TransactionsPage", false);
 
     private static Color GetColorResource(string key)
     {
