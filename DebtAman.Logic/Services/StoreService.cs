@@ -345,34 +345,92 @@ public class StoreService
         }
     }
 
+    // الترويسة القياسية لملفات SQLite (SQLite format 3\0) وملفات الضغط ZIP (PK).
+    private static readonly byte[] SqliteFileHeader = Encoding.ASCII.GetBytes("SQLite format 3\0");
+    private const byte ZipHeaderByte0 = (byte)'P';
+    private const byte ZipHeaderByte1 = (byte)'K';
+
     /// <summary>
-    /// يستخرج ملف .db من داخل ملف .zip أو ينسخ ملف .db مباشرة إلى مسار مؤقت للفحص.
+    /// يستخرج ملف .db من داخل ملف .zip أو ينسخ ملف .db مباشرة بالاعتماد على البايتات الفعلية للملف
+    /// (وليس الامتداد فقط) حتى يعمل الاستيراد بسلاسة عند إرسال النسخة عبر واتساب أو Google Drive على أندرويد.
     /// </summary>
     private static void ExtractOrCopyCandidateDatabase(string sourceFilePath, string candidateDbPath)
     {
-        string extension = Path.GetExtension(sourceFilePath).ToLowerInvariant();
-        if (extension == ".zip")
+        byte[] header = ReadFileHeaderBytes(sourceFilePath, SqliteFileHeader.Length);
+
+        if (IsZipHeader(header))
         {
-            using ZipArchive archive = ZipFile.OpenRead(sourceFilePath);
-            ZipArchiveEntry? dbEntry = archive.Entries.FirstOrDefault(
-                entry => entry.Name.EndsWith(".db", StringComparison.OrdinalIgnoreCase));
-
-            if (dbEntry is null)
-            {
-                throw new InvalidOperationException("ملف الضغط المختار لا يحتوي على ملف قاعدة بيانات (.db).");
-            }
-
-            dbEntry.ExtractToFile(candidateDbPath, overwrite: true);
+            ExtractDatabaseFromZip(sourceFilePath, candidateDbPath);
             return;
         }
 
-        if (extension == ".db")
+        if (IsSqliteHeader(header))
         {
             File.Copy(sourceFilePath, candidateDbPath, overwrite: true);
             return;
         }
 
-        throw new ArgumentException("يرجى اختيار ملف نسخة احتياطية بصيغة .zip أو .db فقط.", nameof(sourceFilePath));
+        throw new InvalidOperationException("يرجى اختيار ملف نسخة احتياطية صالح بصيغة .zip أو .db فقط.");
+    }
+
+    private static byte[] ReadFileHeaderBytes(string filePath, int maxLength)
+    {
+        byte[] buffer = new byte[maxLength];
+        using FileStream stream = File.OpenRead(filePath);
+        int read = stream.Read(buffer, 0, maxLength);
+        return read == maxLength ? buffer : buffer[..read];
+    }
+
+    private static bool IsZipHeader(byte[] header)
+    {
+        return header.Length >= 2 && header[0] == ZipHeaderByte0 && header[1] == ZipHeaderByte1;
+    }
+
+    private static bool IsSqliteHeader(byte[] header)
+    {
+        if (header.Length < SqliteFileHeader.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < SqliteFileHeader.Length; i++)
+        {
+            if (header[i] != SqliteFileHeader[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void ExtractDatabaseFromZip(string zipPath, string candidateDbPath)
+    {
+        using ZipArchive archive = ZipFile.OpenRead(zipPath);
+        ZipArchiveEntry? dbEntry = archive.Entries.FirstOrDefault(
+            entry => entry.Name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
+                  || entry.Name.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase));
+
+        // إذا تم تغيير اسم الملف داخل الضغط، نبحث عن أي ملف داخله يبدأ بترويسة SQLite الحقيقية.
+        dbEntry ??= archive.Entries.FirstOrDefault(entry =>
+        {
+            if (entry.Length < SqliteFileHeader.Length)
+            {
+                return false;
+            }
+
+            using Stream entryStream = entry.Open();
+            byte[] entryHeader = new byte[SqliteFileHeader.Length];
+            int bytesRead = entryStream.Read(entryHeader, 0, entryHeader.Length);
+            return bytesRead == SqliteFileHeader.Length && IsSqliteHeader(entryHeader);
+        });
+
+        if (dbEntry is null)
+        {
+            throw new InvalidOperationException("ملف الضغط المختار لا يحتوي على ملف قاعدة بيانات (.db).");
+        }
+
+        dbEntry.ExtractToFile(candidateDbPath, overwrite: true);
     }
 
     /// <summary>

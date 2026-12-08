@@ -358,9 +358,8 @@ public partial class LoginPage : ContentPage
                 return;
             }
 
-            // ننسخ محتوى الملف المختار عبر Stream لضمان التوافق الكامل بين أندرويد وويندوز.
-            string extension = Path.GetExtension(fileResult.FileName);
-            tempPickedPath = Path.Combine(FileSystem.CacheDirectory, $"picked_{Guid.NewGuid():N}{extension}");
+            // ننسخ محتوى الملف المختار عبر Stream باسم مؤقت آمن (وطبقة المنطق تفحص نوع الملف من محتواه الفعلي لا من اسمه).
+            tempPickedPath = Path.Combine(FileSystem.CacheDirectory, $"picked_{Guid.NewGuid():N}.tmp");
 
             await using (Stream sourceStream = await fileResult.OpenReadAsync())
             await using (FileStream destinationStream = File.Create(tempPickedPath))

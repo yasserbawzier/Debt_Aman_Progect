@@ -78,6 +78,15 @@ const state = {
     data: structuredClone(SITE_CONFIG.defaults)
 };
 
+// حالة عدّاد عدد المتاجر النشطة المتحرك أثناء الجلب من Google Sheets
+const usersCounter = {
+    currentValue: 0,
+    loadingTimerId: null,
+    settleRafId: null,
+    isLoading: false,
+    hasResolved: false
+};
+
 // حالة شريط الآراء الدائري
 const reviewsCarousel = {
     index: 0,
@@ -102,7 +111,8 @@ document.addEventListener("DOMContentLoaded", () => {
     setupReviewsCarouselControls();
     setupDownloadFeedback();
 
-    // نعرض القيم الافتراضية فورًا ليكون الموقع سريعًا، ثم نحدّثه بالبيانات الحيّة من Google Sheets
+    // نعرض القيم الافتراضية فورًا ليكون الموقع سريعًا، ونشغّل العدّاد المتحرك حتى يصل الرقم الحقيقي من Google Sheets
+    startUsersCountLoadingAnimation();
     renderAll();
     fetchLiveSheetData();
 });
@@ -111,61 +121,147 @@ document.addEventListener("DOMContentLoaded", () => {
 // 2. جلب البيانات الحيّة من Google Sheets (SiteSettings + Subscriptions + Reviews + FAQ)
 // ============================================================================
 async function fetchLiveSheetData() {
-    if (SITE_CONFIG.appsScriptUrl) {
-        try {
-            const url = `${SITE_CONFIG.appsScriptUrl}?action=getSiteData`;
-            const response = await fetch(url, { method: "GET" });
-            if (!response.ok) {
-                throw new Error(`تعذّر جلب إعدادات الموقع (HTTP ${response.status}).`);
-            }
-
-            const payload = await response.json();
-            if (!payload || !payload.ok) {
-                throw new Error(payload && payload.error ? payload.error : "استجابة إعدادات الموقع غير صالحة.");
-            }
-
-            if (payload.settings) {
-                const s = payload.settings;
-                if (s.appVersion) state.data.appVersion = s.appVersion;
-                if (typeof s.apkDownloadUrl === "string") {
-                    const sheetDownloadUrl = normalizeApkDownloadUrl(s.apkDownloadUrl);
-                    if (sheetDownloadUrl) state.data.apkDownloadUrl = sheetDownloadUrl;
-                }
-                if (s.whatsappPhone) state.data.whatsappPhone = s.whatsappPhone;
-
-                if (s.monthlyYER) state.data.prices.yer.monthly = s.monthlyYER;
-                if (s.yearlyYER) state.data.prices.yer.yearly = s.yearlyYER;
-                if (s.monthlySAR) state.data.prices.sar.monthly = s.monthlySAR;
-                if (s.yearlySAR) state.data.prices.sar.yearly = s.yearlySAR;
-                if (s.monthlyUSD) state.data.prices.usd.monthly = s.monthlyUSD;
-                if (s.yearlyUSD) state.data.prices.usd.yearly = s.yearlyUSD;
-            }
-
-            if (Number.isSafeInteger(payload.usersCount) && payload.usersCount >= 0) {
-                state.data.usersCount = payload.usersCount;
-            }
-
-            if (Array.isArray(payload.reviews) && payload.reviews.length > 0) {
-                state.data.reviews = payload.reviews;
-            }
-
-            if (Array.isArray(payload.faqs) && payload.faqs.length > 0) {
-                state.data.faqs = payload.faqs;
-            }
-        } catch (err) {
-            console.error("تعذّر جلب إعدادات الموقع من Google Sheets:", err);
-        }
-    }
-
-    if (!Number.isSafeInteger(state.data.usersCount) || state.data.usersCount < 0) {
-        try {
-            state.data.usersCount = await fetchSubscriptionsCount();
-        } catch (err) {
+    // نطلب بيانات الموقع وعدد المتاجر بالتوازي لتقليل وقت الانتظار للنصف
+    const siteDataPromise = SITE_CONFIG.appsScriptUrl
+        ? fetchSiteDataPayload()
+        : Promise.resolve(null);
+    const subscriptionsCountPromise = SITE_CONFIG.subscriptionsCountUrl
+        ? fetchSubscriptionsCount().catch((err) => {
             console.error("تعذّر جلب عدد المتاجر من شيت الاشتراكات:", err);
+            return null;
+        })
+        : Promise.resolve(null);
+
+    const [payload, fallbackUsersCount] = await Promise.all([siteDataPromise, subscriptionsCountPromise]);
+
+    if (payload) {
+        if (payload.settings) {
+            const s = payload.settings;
+            if (s.appVersion) state.data.appVersion = s.appVersion;
+            if (typeof s.apkDownloadUrl === "string") {
+                const sheetDownloadUrl = normalizeApkDownloadUrl(s.apkDownloadUrl);
+                if (sheetDownloadUrl) state.data.apkDownloadUrl = sheetDownloadUrl;
+            }
+            if (s.whatsappPhone) state.data.whatsappPhone = s.whatsappPhone;
+
+            if (s.monthlyYER) state.data.prices.yer.monthly = s.monthlyYER;
+            if (s.yearlyYER) state.data.prices.yer.yearly = s.yearlyYER;
+            if (s.monthlySAR) state.data.prices.sar.monthly = s.monthlySAR;
+            if (s.yearlySAR) state.data.prices.sar.yearly = s.yearlySAR;
+            if (s.monthlyUSD) state.data.prices.usd.monthly = s.monthlyUSD;
+            if (s.yearlyUSD) state.data.prices.usd.yearly = s.yearlyUSD;
+        }
+
+        if (Number.isSafeInteger(payload.usersCount) && payload.usersCount >= 0) {
+            state.data.usersCount = payload.usersCount;
+        }
+
+        if (Array.isArray(payload.reviews) && payload.reviews.length > 0) {
+            state.data.reviews = payload.reviews;
+        }
+
+        if (Array.isArray(payload.faqs) && payload.faqs.length > 0) {
+            state.data.faqs = payload.faqs;
         }
     }
 
+    if ((!Number.isSafeInteger(state.data.usersCount) || state.data.usersCount < 0) &&
+        Number.isSafeInteger(fallbackUsersCount) && fallbackUsersCount >= 0) {
+        state.data.usersCount = fallbackUsersCount;
+    }
+
+    // ننهي عدّاد الانتظار ونثبّت الرقم الحقيقي بحركة سلسة
+    resolveUsersCountAnimation(state.data.usersCount);
     renderAll();
+}
+
+async function fetchSiteDataPayload() {
+    try {
+        const url = `${SITE_CONFIG.appsScriptUrl}?action=getSiteData`;
+        const response = await fetch(url, { method: "GET" });
+        if (!response.ok) {
+            throw new Error(`تعذّر جلب إعدادات الموقع (HTTP ${response.status}).`);
+        }
+
+        const payload = await response.json();
+        if (!payload || !payload.ok) {
+            throw new Error(payload && payload.error ? payload.error : "استجابة إعدادات الموقع غير صالحة.");
+        }
+
+        return payload;
+    } catch (err) {
+        console.error("تعذّر جلب إعدادات الموقع من Google Sheets:", err);
+        return null;
+    }
+}
+
+// يبدأ عدّادًا رقميًا متصاعدًا سلسًا في خانة «عدد المتاجر النشطة» حتى تصل النتيجة من Google Sheets
+function startUsersCountLoadingAnimation() {
+    stopUsersCountTimers();
+    usersCounter.isLoading = true;
+    usersCounter.hasResolved = false;
+    usersCounter.currentValue = 0;
+    setUsersCountElementsText("+0");
+
+    // نزيد العدّاد تصاعديًا بشكل مستمر بدون رجوع للصفر حتى تصل النتيجة من Google Sheets
+    usersCounter.loadingTimerId = setInterval(() => {
+        if (!usersCounter.isLoading) return;
+        const step = usersCounter.currentValue < 100 ? 7 : (usersCounter.currentValue < 400 ? 19 : 37);
+        usersCounter.currentValue += step;
+        setUsersCountElementsText(`+${usersCounter.currentValue.toLocaleString("en-US")}`);
+    }, 55);
+}
+
+// يوقف عدّاد الانتظار ويحرك الرقم بنعومة ليستقر على العدد الحقيقي القادم من Google Sheets
+function resolveUsersCountAnimation(finalCount) {
+    stopUsersCountTimers();
+    usersCounter.isLoading = false;
+    usersCounter.hasResolved = true;
+
+    if (!Number.isSafeInteger(finalCount) || finalCount < 0) {
+        setUsersCountElementsText("—");
+        return;
+    }
+
+    const startValue = usersCounter.currentValue;
+    const durationMs = 650;
+    const startTime = performance.now();
+
+    const animateStep = (now) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / durationMs);
+        // منحنى تباطؤ ناعم (easeOutCubic) للاستقرار بدقة على العدد الحقيقي
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const value = Math.round(startValue + (finalCount - startValue) * eased);
+
+        usersCounter.currentValue = value;
+        setUsersCountElementsText(`+${value.toLocaleString("en-US")}`);
+
+        if (progress < 1) {
+            usersCounter.settleRafId = requestAnimationFrame(animateStep);
+        } else {
+            usersCounter.settleRafId = null;
+        }
+    };
+
+    usersCounter.settleRafId = requestAnimationFrame(animateStep);
+}
+
+function stopUsersCountTimers() {
+    if (usersCounter.loadingTimerId) {
+        clearInterval(usersCounter.loadingTimerId);
+        usersCounter.loadingTimerId = null;
+    }
+    if (usersCounter.settleRafId) {
+        cancelAnimationFrame(usersCounter.settleRafId);
+        usersCounter.settleRafId = null;
+    }
+}
+
+function setUsersCountElementsText(text) {
+    document.querySelectorAll(".js-live-users-count").forEach((el) => {
+        el.textContent = text;
+    });
 }
 
 async function fetchSubscriptionsCount() {
@@ -222,12 +318,13 @@ function renderLinksAndMeta() {
         el.textContent = appVersion;
     });
 
-    const usersDisplay = Number.isSafeInteger(usersCount) && usersCount >= 0
-        ? `+${usersCount.toLocaleString("en-US")}`
-        : "...";
-    document.querySelectorAll(".js-live-users-count").forEach((el) => {
-        el.textContent = usersDisplay;
-    });
+    // لا نكتب فوق العدّاد أثناء حركته التمهيدية أو حركة الاستقرار النهائية
+    if (!usersCounter.isLoading && !usersCounter.settleRafId && usersCounter.hasResolved) {
+        const usersDisplay = Number.isSafeInteger(usersCount) && usersCount >= 0
+            ? `+${usersCount.toLocaleString("en-US")}`
+            : "—";
+        setUsersCountElementsText(usersDisplay);
+    }
 
     // روابط التحميل المباشر لملف APK (تنزيل في نفس الصفحة داخل تنزيلات المتصفح بدون فتح تبويب فارغ)
     const isDirectApkDownload = /\.apk(?:$|[?#])/i.test(apkDownloadUrl);
