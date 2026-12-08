@@ -172,6 +172,31 @@
                             </Border>
                         </VerticalStackLayout>
 
+                        <!-- الموافقة على سياسة الخصوصية وشروط الاستخدام (تُحفظ في جدول المتاجر مع تاريخ الموافقة) -->
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalOptions="Center" Margin="0,2,0,0">
+                            <CheckBox x:Name="PrivacyCheckBox"
+                                      Grid.Column="0"
+                                      Color="{StaticResource BrandTeal}"
+                                      VerticalOptions="Center" />
+                            <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                                <Label Text="أوافق على"
+                                       FontFamily="CairoSemiBold"
+                                       FontSize="12"
+                                       TextColor="{StaticResource LightOnSurfaceVariant}"
+                                       VerticalOptions="Center" />
+                                <Label Text="سياسة الخصوصية وشروط الاستخدام"
+                                       FontFamily="CairoBold"
+                                       FontSize="12"
+                                       TextColor="{StaticResource BrandTeal}"
+                                       TextDecorations="Underline"
+                                       VerticalOptions="Center">
+                                    <Label.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnOpenPrivacyPolicyTapped" />
+                                    </Label.GestureRecognizers>
+                                </Label>
+                            </HorizontalStackLayout>
+                        </Grid>
+
                         <!-- زر تسجيل الحساب الجديد والدخول -->
                         <Border x:Name="RegisterButton"
                                 BackgroundColor="{StaticResource LightPrimary}"

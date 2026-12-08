@@ -11,11 +11,7 @@ public static class PlatformPdfExporter
     /// </summary>
     public static async Task ExportHtmlToPdfAsync(string htmlContent, string outputFilePath)
     {
-        string? directory = Path.GetDirectoryName(outputFilePath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
+        EnsureOutputDirectory(outputFilePath);
 
 #if ANDROID
         await ExportOnAndroidAsync(htmlContent, outputFilePath);
@@ -26,6 +22,84 @@ public static class PlatformPdfExporter
 #endif
     }
 
+    /// <summary>
+    /// يحوّل دفعات HTML صغيرة إلى ملف PDF واحد متصل الصفحات مع إشعار تقدّم حي ودعم الإلغاء الفوري.
+    /// يمنع هذا الأسلوب ظهور صفحات فارغة على أندرويد عند تجاوز عدد العملاء 200+ (حد ارتفاع WebView).
+    /// </summary>
+    public static async Task ExportHtmlBatchesToPdfAsync(
+        IReadOnlyList<string> htmlBatches,
+        string fullHtmlFallback,
+        string outputFilePath,
+        Action<int, int>? onBatchProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureOutputDirectory(outputFilePath);
+
+#if ANDROID
+        await ExportBatchesOnAndroidAsync(htmlBatches, outputFilePath, onBatchProgress, cancellationToken);
+#elif WINDOWS
+        onBatchProgress?.Invoke(1, 1);
+        await ExportOnWindowsAsync(fullHtmlFallback, outputFilePath);
+#else
+        throw new PlatformNotSupportedException("تصدير PDF مدعوم حاليًا على أندرويد وويندوز.");
+#endif
+    }
+
+    private static void EnsureOutputDirectory(string outputFilePath)
+    {
+        string? directory = Path.GetDirectoryName(outputFilePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+    }
+
+    /// <summary>
+    /// يفتح نافذة اختيار مجلد على الجوال أو الكمبيوتر ثم يحفظ جميع ملفات PDF المختارة داخل المجلد الذي يحدده المستخدم.
+    /// يرجع عدد الملفات المحفوظة، أو 0 إذا ألغى المستخدم اختيار المجلد.
+    /// </summary>
+    public static async Task<int> SavePdfsToChosenFolderAsync(
+        IReadOnlyList<(string SourcePath, string FileName)> files)
+    {
+        if (files.Count == 0)
+        {
+            return 0;
+        }
+
+#if ANDROID
+        return await SavePdfsToAndroidChosenFolderAsync(files);
+#elif WINDOWS
+        return await SavePdfsToWindowsChosenFolderAsync(files);
+#else
+        throw new PlatformNotSupportedException("اختيار مجلد الحفظ مدعوم حاليًا على أندرويد وويندوز.");
+#endif
+    }
+
+    /// <summary>
+    /// يحفظ ملف PDF من الذاكرة المؤقتة مباشرة إلى مجلد التنزيلات (Downloads) في الجوال أو الكمبيوتر
+    /// حتى يحتفظ به التاجر بسهولة ويستطيع فتحه أو طباعته في أي وقت.
+    /// </summary>
+    public static async Task<string> SavePdfToDownloadsAsync(string sourcePdfPath, string displayFileName)
+    {
+        if (!File.Exists(sourcePdfPath))
+        {
+            throw new FileNotFoundException("ملف التقرير غير موجود.", sourcePdfPath);
+        }
+
+        string safeFileName = string.IsNullOrWhiteSpace(displayFileName)
+            ? Path.GetFileName(sourcePdfPath)
+            : displayFileName;
+
+#if ANDROID
+        return await SaveToAndroidDownloadsAsync(sourcePdfPath, safeFileName);
+#elif WINDOWS
+        return await SaveToWindowsDownloadsAsync(sourcePdfPath, safeFileName);
+#else
+        throw new PlatformNotSupportedException("التنزيل المباشر مدعوم حاليًا على أندرويد وويندوز.");
+#endif
+    }
+
 #if ANDROID
     // أبعاد صفحة A4 القياسية بالنقاط (72 DPI) وبوحدات CSS (96 DPI).
     private const int A4WidthPoints = 595;
@@ -33,11 +107,9 @@ public static class PlatformPdfExporter
     private const int A4CssWidth = 794;
     private const int A4CssHeight = 1123;
 
-    // معامل تكبير الرسم (3x ≈ 288-300 DPI) لإنتاج PDF حاد وواضح بجودة الطباعة (9 أضعاف عدد البكسلات).
+    // معامل تكبير الرسم للكشوف الفردية (3x ≈ 300 DPI) وللتقارير الضخمة متعددة الدفعات (2x ≈ 192 DPI لسرعة وحجم أمثل).
     private const int RenderScale = 3;
-    private const int RenderScalePercent = RenderScale * 100;
-    private const int RenderPageWidthPx = A4CssWidth * RenderScale;
-    private const int RenderPageHeightPx = A4CssHeight * RenderScale;
+    private const int BatchRenderScale = 2;
 
     // هامش تسامح بسيط بالبكسل لمنع إنتاج صفحة فارغة إضافية بسبب فروق التقريب الكسرية.
     private const int PageHeightRoundingTolerancePx = 12;
@@ -45,34 +117,120 @@ public static class PlatformPdfExporter
     // تثبيت تكبير الخط على 100% حتى لا يؤثر تكبير خط النظام في الجوال على تنسيق جداول الكشف.
     private const int StandardTextZoomPercent = 100;
 
-    // مهلة قصيرة لضمان اكتمال تحميل خطوط Cairo المضمّنة ورسم المستند بدقة عالية قبل التصدير.
+    // مهلة قصيرة لضمان اكتمال تحميل خطوط Cairo المضمّنة ورسم المستند قبل التصدير.
     private const int FontSettleDelayMs = 350;
+    private const int BatchFontSettleDelayMs = 220;
+
+    // رمز طلب اختيار مجلد عبر Storage Access Framework على أندرويد.
+    private const int RequestCodePickFolder = 9412;
+    private static TaskCompletionSource<Android.Net.Uri?>? _folderPickerTcs;
+
+    /// <summary>
+    /// يستقبل نتيجة شاشة اختيار المجلد من MainActivity.OnActivityResult على أندرويد.
+    /// </summary>
+    public static void HandleAndroidFolderPickerResult(int requestCode, Android.App.Result resultCode, Android.Content.Intent? data)
+    {
+        if (requestCode != RequestCodePickFolder)
+        {
+            return;
+        }
+
+        TaskCompletionSource<Android.Net.Uri?>? pending = _folderPickerTcs;
+        _folderPickerTcs = null;
+
+        if (resultCode == Android.App.Result.Ok && data?.Data is not null)
+        {
+            pending?.TrySetResult(data.Data);
+        }
+        else
+        {
+            pending?.TrySetResult(null);
+        }
+    }
 
     /// <summary>
     /// يحمّل مستند HTML داخل WebView مخفي بدقة طباعة عالية ثم يصدره إلى ملف PDF على أندرويد.
     /// </summary>
     private static async Task ExportOnAndroidAsync(string htmlContent, string outputFilePath)
     {
-        var tcs = new TaskCompletionSource<bool>();
+        using var pdfDocument = new Android.Graphics.Pdf.PdfDocument();
+        await LoadAndAppendHtmlBatchAsync(htmlContent, pdfDocument, RenderScale, FontSettleDelayMs, 1, CancellationToken.None);
+        await WritePdfDocumentAsync(pdfDocument, outputFilePath, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// يرسم كل دفعة HTML (حتى 4 صفحات) في WebView مستقل ثم يدمجها في ملف PDF واحد بدون تخطي حد ارتفاع Skia.
+    /// </summary>
+    private static async Task ExportBatchesOnAndroidAsync(
+        IReadOnlyList<string> htmlBatches,
+        string outputFilePath,
+        Action<int, int>? onBatchProgress,
+        CancellationToken cancellationToken)
+    {
+        using var pdfDocument = new Android.Graphics.Pdf.PdfDocument();
+        int nextPageNumber = 1;
+        int totalBatches = htmlBatches.Count;
+
+        for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            onBatchProgress?.Invoke(batchIndex + 1, totalBatches);
+            // نمنح أندرويد مهلة قصيرة لرسم إطار الواجهة وتحديث شاشة الانتظار قبل بدء رسم الدفعة.
+            await Task.Delay(35, cancellationToken);
+
+            nextPageNumber = await LoadAndAppendHtmlBatchAsync(
+                htmlBatches[batchIndex],
+                pdfDocument,
+                BatchRenderScale,
+                BatchFontSettleDelayMs,
+                nextPageNumber,
+                cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await WritePdfDocumentAsync(pdfDocument, outputFilePath, cancellationToken);
+    }
+
+    /// <summary>
+    /// يحمّل دفعة HTML واحدة في WebView ويرسم صفحاتها داخل PdfDocument ثم يحرر الذاكرة فورًا.
+    /// </summary>
+    private static async Task<int> LoadAndAppendHtmlBatchAsync(
+        string htmlContent,
+        Android.Graphics.Pdf.PdfDocument pdfDocument,
+        int renderScale,
+        int settleDelayMs,
+        int startPageNumber,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var tcs = new TaskCompletionSource<int>();
+
+        using CancellationTokenRegistration cancelRegistration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
 
         await MainThread.InvokeOnMainThreadAsync(() =>
         {
-            Android.Webkit.WebView webView = CreateHighDpiWebView();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                tcs.TrySetCanceled(cancellationToken);
+                return;
+            }
+
+            Android.Webkit.WebView webView = CreateHighDpiWebView(renderScale);
             webView.SetWebViewClient(new PdfRenderWebViewClient(async loadedView =>
             {
-                await RenderLoadedWebViewAsync(loadedView, outputFilePath, tcs);
+                await RenderLoadedBatchAsync(loadedView, pdfDocument, renderScale, settleDelayMs, startPageNumber, tcs, cancellationToken);
             }));
 
             webView.LoadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null);
         });
 
-        await tcs.Task;
+        return await tcs.Task;
     }
 
     /// <summary>
-    /// ينشئ WebView مهيأً للرسم البرمجي بدقة 3x (حوالي 300 DPI) ومطابقًا لعرض صفحة A4.
+    /// ينشئ WebView مهيأً للرسم البرمجي بدقة محددة ومطابقًا لعرض صفحة A4.
     /// </summary>
-    private static Android.Webkit.WebView CreateHighDpiWebView()
+    private static Android.Webkit.WebView CreateHighDpiWebView(int renderScale)
     {
         Android.Webkit.WebView.EnableSlowWholeDocumentDraw();
         Android.Content.Context context = Platform.CurrentActivity ?? Android.App.Application.Context;
@@ -83,29 +241,37 @@ public static class PlatformPdfExporter
         webView.Settings.LoadWithOverviewMode = false;
         webView.Settings.UseWideViewPort = false;
         webView.Settings.TextZoom = StandardTextZoomPercent;
-        webView.SetInitialScale(RenderScalePercent);
+        webView.SetInitialScale(renderScale * 100);
 
-        // نضبط الأبعاد الأولية على مقاس صفحة A4 عالية الدقة قبل تحميل المستند.
-        LayoutWebView(webView, RenderPageWidthPx, RenderPageHeightPx);
+        LayoutWebView(webView, A4CssWidth * renderScale, A4CssHeight * renderScale);
         return webView;
     }
 
     /// <summary>
-    /// ينتظر استقرار الخطوط بعد اكتمال تحميل HTML ثم ينفّذ الرسم النهائي ويحرر موارد WebView.
+    /// ينتظر استقرار الخطوط بعد اكتمال تحميل الدفعة ثم يرسم صفحاتها ويحرر موارد WebView.
     /// </summary>
-    private static async Task RenderLoadedWebViewAsync(
+    private static async Task RenderLoadedBatchAsync(
         Android.Webkit.WebView loadedView,
-        string outputFilePath,
-        TaskCompletionSource<bool> tcs)
+        Android.Graphics.Pdf.PdfDocument pdfDocument,
+        int renderScale,
+        int settleDelayMs,
+        int startPageNumber,
+        TaskCompletionSource<int> tcs,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await Task.Delay(FontSettleDelayMs);
+            await Task.Delay(settleDelayMs, cancellationToken);
+            int nextPageNumber = startPageNumber;
+
             await MainThread.InvokeOnMainThreadAsync(() =>
             {
                 try
                 {
-                    RenderWebViewToPdf(loadedView, outputFilePath);
+                    if (!cancellationToken.IsCancellationRequested)
+                    {
+                        nextPageNumber = RenderWebViewPagesIntoDocument(loadedView, pdfDocument, renderScale, startPageNumber);
+                    }
                 }
                 finally
                 {
@@ -113,7 +279,19 @@ public static class PlatformPdfExporter
                 }
             });
 
-            tcs.TrySetResult(true);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                tcs.TrySetCanceled(cancellationToken);
+            }
+            else
+            {
+                tcs.TrySetResult(nextPageNumber);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await MainThread.InvokeOnMainThreadAsync(loadedView.Destroy);
+            tcs.TrySetCanceled(cancellationToken);
         }
         catch (Exception ex)
         {
@@ -122,28 +300,47 @@ public static class PlatformPdfExporter
     }
 
     /// <summary>
-    /// يقيس الارتفاع الكامل للمستند عالي الدقة ويقسّمه إلى صفحات A4 قياسية داخل ملف PDF.
+    /// يقيس ارتفاع الدفعة الحالية ويرسم صفحاتها داخل PdfDocument ويرجع رقم الصفحة التالية.
     /// </summary>
-    private static void RenderWebViewToPdf(Android.Webkit.WebView webView, string outputFilePath)
+    private static int RenderWebViewPagesIntoDocument(
+        Android.Webkit.WebView webView,
+        Android.Graphics.Pdf.PdfDocument pdfDocument,
+        int renderScale,
+        int startPageNumber)
     {
-        // ContentHeight يعود بوحدة CSS، لذا نضربه في RenderScale للحصول على الارتفاع الحقيقي بالبكسل دون تأثر بكثافة شاشة الجوال.
-        int measuredContentHeightPx = webView.ContentHeight * RenderScale;
-        int totalHeightPx = Math.Max(RenderPageHeightPx, measuredContentHeightPx);
+        int pageWidthPx = A4CssWidth * renderScale;
+        int pageHeightPx = A4CssHeight * renderScale;
+        int measuredContentHeightPx = webView.ContentHeight * renderScale;
+        int totalHeightPx = Math.Max(pageHeightPx, measuredContentHeightPx);
 
-        LayoutWebView(webView, RenderPageWidthPx, totalHeightPx);
+        LayoutWebView(webView, pageWidthPx, totalHeightPx);
 
         int effectiveHeightPx = Math.Max(1, totalHeightPx - PageHeightRoundingTolerancePx);
-        int pageCount = Math.Max(1, (int)Math.Ceiling((double)effectiveHeightPx / RenderPageHeightPx));
-        float canvasScale = (float)A4WidthPoints / RenderPageWidthPx;
+        int pageCount = Math.Max(1, (int)Math.Ceiling((double)effectiveHeightPx / pageHeightPx));
+        float canvasScale = (float)A4WidthPoints / pageWidthPx;
 
-        using var pdfDocument = new Android.Graphics.Pdf.PdfDocument();
         for (int pageIndex = 0; pageIndex < pageCount; pageIndex++)
         {
-            DrawPdfPage(pdfDocument, webView, pageIndex, canvasScale);
+            DrawPdfPage(pdfDocument, webView, pageIndex, startPageNumber + pageIndex, pageHeightPx, canvasScale);
         }
 
-        using FileStream outputStream = File.Create(outputFilePath);
-        pdfDocument.WriteTo(outputStream);
+        return startPageNumber + pageCount;
+    }
+
+    /// <summary>
+    /// يكتب مستند PdfDocument النهائي إلى الملف على خيط خلفي لتجنب تجمّد الواجهة أثناء الحفظ.
+    /// </summary>
+    private static Task WritePdfDocumentAsync(
+        Android.Graphics.Pdf.PdfDocument pdfDocument,
+        string outputFilePath,
+        CancellationToken cancellationToken)
+    {
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using FileStream outputStream = File.Create(outputFilePath);
+            pdfDocument.WriteTo(outputStream);
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -152,11 +349,13 @@ public static class PlatformPdfExporter
     private static void DrawPdfPage(
         Android.Graphics.Pdf.PdfDocument pdfDocument,
         Android.Webkit.WebView webView,
-        int pageIndex,
+        int localPageIndex,
+        int documentPageNumber,
+        int pageHeightPx,
         float canvasScale)
     {
         var pageInfo = new Android.Graphics.Pdf.PdfDocument.PageInfo.Builder(
-            A4WidthPoints, A4HeightPoints, pageIndex + 1).Create();
+            A4WidthPoints, A4HeightPoints, documentPageNumber).Create();
 
         Android.Graphics.Pdf.PdfDocument.Page? page = pdfDocument.StartPage(pageInfo);
         if (page?.Canvas is null)
@@ -166,11 +365,144 @@ public static class PlatformPdfExporter
 
         page.Canvas.Save();
         page.Canvas.Scale(canvasScale, canvasScale);
-        page.Canvas.Translate(0, -pageIndex * RenderPageHeightPx);
+        page.Canvas.Translate(0, -localPageIndex * pageHeightPx);
         webView.Draw(page.Canvas);
         page.Canvas.Restore();
 
         pdfDocument.FinishPage(page);
+    }
+
+    /// <summary>
+    /// يحفظ ملف PDF مباشرة في مجلد التنزيلات (Downloads) على أندرويد باستخدام MediaStore على Android 10+
+    /// أو مجلد Downloads العام على الإصدارات الأقدم.
+    /// </summary>
+    private static Task<string> SaveToAndroidDownloadsAsync(string sourcePdfPath, string fileName)
+    {
+        return Task.Run(() =>
+        {
+            Android.Content.Context context = Platform.CurrentActivity ?? Android.App.Application.Context;
+
+            if (OperatingSystem.IsAndroidVersionAtLeast(29))
+            {
+                var values = new Android.Content.ContentValues();
+                values.Put(Android.Provider.MediaStore.IMediaColumns.DisplayName, fileName);
+                values.Put(Android.Provider.MediaStore.IMediaColumns.MimeType, "application/pdf");
+                values.Put(
+                    Android.Provider.MediaStore.IMediaColumns.RelativePath,
+                    Android.OS.Environment.DirectoryDownloads + "/AmanAlDoyoon");
+
+                Android.Content.ContentResolver? resolver = context.ContentResolver;
+                Android.Net.Uri? uri = resolver?.Insert(Android.Provider.MediaStore.Downloads.ExternalContentUri, values);
+                if (resolver is null || uri is null)
+                {
+                    throw new IOException("تعذّر إنشاء الملف في مجلد التنزيلات.");
+                }
+
+                using Stream? destStream = resolver.OpenOutputStream(uri);
+                if (destStream is null)
+                {
+                    throw new IOException("تعذّر فتح مسار الحفظ في مجلد التنزيلات.");
+                }
+
+                using FileStream sourceStream = File.OpenRead(sourcePdfPath);
+                sourceStream.CopyTo(destStream);
+                return $"Downloads/AmanAlDoyoon/{fileName}";
+            }
+
+            string? downloadsDir = Android.OS.Environment.GetExternalStoragePublicDirectory(
+                Android.OS.Environment.DirectoryDownloads)?.AbsolutePath;
+            string targetDir = Path.Combine(downloadsDir ?? FileSystem.AppDataDirectory, "AmanAlDoyoon");
+            Directory.CreateDirectory(targetDir);
+            string targetPath = Path.Combine(targetDir, fileName);
+            File.Copy(sourcePdfPath, targetPath, overwrite: true);
+            return targetPath;
+        });
+    }
+
+    /// <summary>
+    /// يفتح منتقي المجلدات الرسمي في أندرويد (ACTION_OPEN_DOCUMENT_TREE) ثم ينسخ جميع ملفات PDF داخله.
+    /// </summary>
+    private static async Task<int> SavePdfsToAndroidChosenFolderAsync(
+        IReadOnlyList<(string SourcePath, string FileName)> files)
+    {
+        Android.App.Activity? activity = Platform.CurrentActivity;
+        if (activity is null)
+        {
+            throw new InvalidOperationException("تعذّر الوصول للنشاط الحالي لفتح منتقي المجلدات.");
+        }
+
+        _folderPickerTcs?.TrySetResult(null);
+        var pickerTcs = new TaskCompletionSource<Android.Net.Uri?>();
+        _folderPickerTcs = pickerTcs;
+
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            using var intent = new Android.Content.Intent(Android.Content.Intent.ActionOpenDocumentTree);
+            intent.AddFlags(
+                Android.Content.ActivityFlags.GrantReadUriPermission |
+                Android.Content.ActivityFlags.GrantWriteUriPermission |
+                Android.Content.ActivityFlags.GrantPersistableUriPermission);
+            activity.StartActivityForResult(intent, RequestCodePickFolder);
+        });
+
+        Android.Net.Uri? treeUri = await pickerTcs.Task;
+        if (treeUri is null)
+        {
+            return 0;
+        }
+
+        return await Task.Run(() => WriteFilesToAndroidDocumentTree(activity, treeUri, files));
+    }
+
+    private static int WriteFilesToAndroidDocumentTree(
+        Android.Content.Context context,
+        Android.Net.Uri treeUri,
+        IReadOnlyList<(string SourcePath, string FileName)> files)
+    {
+        Android.Content.ContentResolver? resolver = context.ContentResolver;
+        string? treeDocId = Android.Provider.DocumentsContract.GetTreeDocumentId(treeUri);
+        if (resolver is null || string.IsNullOrEmpty(treeDocId))
+        {
+            throw new IOException("تعذّر الوصول إلى المجلد المختار.");
+        }
+
+        Android.Net.Uri? parentDocUri = Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(treeUri, treeDocId);
+        if (parentDocUri is null)
+        {
+            throw new IOException("تعذّر تجهيز مسار المجلد المختار.");
+        }
+
+        int savedCount = 0;
+        foreach ((string sourcePath, string fileName) in files)
+        {
+            if (!File.Exists(sourcePath))
+            {
+                continue;
+            }
+
+            Android.Net.Uri? createdUri = Android.Provider.DocumentsContract.CreateDocument(
+                resolver,
+                parentDocUri,
+                "application/pdf",
+                fileName);
+
+            if (createdUri is null)
+            {
+                continue;
+            }
+
+            using Stream? destStream = resolver.OpenOutputStream(createdUri);
+            if (destStream is null)
+            {
+                continue;
+            }
+
+            using FileStream sourceStream = File.OpenRead(sourcePath);
+            sourceStream.CopyTo(destStream);
+            savedCount++;
+        }
+
+        return savedCount;
     }
 
     /// <summary>
@@ -268,6 +600,66 @@ public static class PlatformPdfExporter
                 File.Delete(tempHtmlPath);
             }
         }
+    }
+
+    private static Task<string> SaveToWindowsDownloadsAsync(string sourcePdfPath, string fileName)
+    {
+        return Task.Run(() =>
+        {
+            string downloadsDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads",
+                "AmanAlDoyoon");
+            Directory.CreateDirectory(downloadsDir);
+            string targetPath = Path.Combine(downloadsDir, fileName);
+            File.Copy(sourcePdfPath, targetPath, overwrite: true);
+            return targetPath;
+        });
+    }
+
+    private static async Task<int> SavePdfsToWindowsChosenFolderAsync(
+        IReadOnlyList<(string SourcePath, string FileName)> files)
+    {
+        Windows.Storage.StorageFolder? folder = await MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            var picker = new Windows.Storage.Pickers.FolderPicker
+            {
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads
+            };
+            picker.FileTypeFilter.Add("*");
+
+            object? nativeWindow = Application.Current?.Windows.FirstOrDefault()?.Handler?.PlatformView;
+            if (nativeWindow is Microsoft.UI.Xaml.Window mauiWinUiWindow)
+            {
+                nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(mauiWinUiWindow);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            }
+
+            return await picker.PickSingleFolderAsync();
+        });
+
+        if (folder is null || string.IsNullOrEmpty(folder.Path))
+        {
+            return 0;
+        }
+
+        return await Task.Run(() =>
+        {
+            int savedCount = 0;
+            foreach ((string sourcePath, string fileName) in files)
+            {
+                if (!File.Exists(sourcePath))
+                {
+                    continue;
+                }
+
+                string targetPath = Path.Combine(folder.Path, fileName);
+                File.Copy(sourcePath, targetPath, overwrite: true);
+                savedCount++;
+            }
+
+            return savedCount;
+        });
     }
 #endif
 }

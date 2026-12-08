@@ -6,7 +6,8 @@
   <title>أمان الديون — دفتر ديون بقالتك ومحلك في جوالك بدون إنترنت</title>
   <meta name="description" content="تطبيق أمان الديون لأصحاب البقالات والمحلات: سجّل ديون الزبائن والفواتير وسندات القبض بدون إنترنت، وأصدر كشوفات حساب PDF وتقرير أرصدة جميع العملاء مع نسخ احتياطي سحابي يومي." />
   <meta name="theme-color" content="#001D37" />
-  <link rel="icon" type="image/png" href="assets/app_logo.png" />
+  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=2" />
+  <link rel="apple-touch-icon" href="assets/app_logo.png?v=2" />
 
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <script id="tailwind-config">
@@ -29,15 +30,15 @@
             'light-on-error': '#FFFFFF',
             'light-error-container': '#FFDAD5',
             'light-on-error-container': '#930009',
-            'light-surface': '#FAF9FC',
+            'light-surface': '#F7FAFC',
             'light-surface-container-lowest': '#FFFFFF',
-            'light-surface-container-low': '#F4F3F6',
-            'light-surface-container': '#EEEDF0',
-            'light-surface-container-high': '#E9E8EB',
-            'light-on-surface': '#1A1C1E',
-            'light-on-surface-variant': '#43474D',
-            'light-outline': '#73777E',
-            'light-outline-variant': '#C3C6CE',
+            'light-surface-container-low': '#F0F5F8',
+            'light-surface-container': '#E6EEF2',
+            'light-surface-container-high': '#DCE7ED',
+            'light-on-surface': '#0F172A',
+            'light-on-surface-variant': '#475569',
+            'light-outline': '#64748B',
+            'light-outline-variant': '#DDE5EC',
             'light-inverse-primary': '#ADC9EE',
             'light-credit': '#2151DA',
             'light-credit-container': '#DCE1FF',
@@ -70,105 +71,151 @@
   <div class="min-h-screen flex flex-col">
 
     <!-- ===== الشريط العلوي ===== -->
-    <header class="sticky top-0 z-40 bg-light-primary text-light-on-primary border-b border-light-primary-container">
-      <div class="max-w-7xl mx-auto px-4 md:px-8 py-3.5 flex items-center justify-between gap-3">
-        <a href="#hero" class="flex items-center gap-3 shrink-0">
-          <img src="assets/app_logo.png" alt="شعار أمان الديون" class="w-10 h-10 object-contain rounded-lg bg-white/10 p-1 shrink-0" />
+    <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md text-light-primary border-b border-light-outline-variant shadow-sm">
+      <div class="max-w-7xl mx-auto px-4 md:px-8 py-3 flex items-center justify-between gap-2.5">
+        <a href="#hero" class="flex items-center gap-2.5 shrink-0">
+          <img src="assets/app_logo.png?v=2" alt="شعار أمان الديون" class="w-10 h-10 object-contain rounded-xl bg-light-surface-container-low border border-light-outline-variant p-0.5 shrink-0" />
           <div class="flex flex-col">
-            <div class="flex items-center gap-2">
-              <span class="font-headline text-lg md:text-xl font-bold text-light-on-primary">أمان الديون</span>
-              <span class="js-app-version font-mono text-xs px-2 py-0.5 rounded-full bg-light-primary-container text-light-inverse-primary tabular-nums" dir="ltr">v1.0</span>
+            <div class="flex items-center gap-1.5">
+              <span class="font-headline text-base sm:text-lg md:text-xl font-extrabold text-light-primary leading-snug">أمان الديون</span>
+              <span class="js-app-version font-mono text-[11px] px-2 py-0.5 rounded-full bg-[#E6F4F5] text-brand-teal font-bold tabular-nums" dir="ltr">v1.0</span>
             </div>
-            <span class="text-[11px] font-semibold text-light-inverse-primary hidden sm:inline">إدارة الديون والفواتير باحترافية</span>
+            <span class="text-[11px] font-semibold text-light-on-surface-variant hidden sm:inline">إدارة الديون والفواتير باحترافية</span>
           </div>
         </a>
 
         <nav aria-label="التنقل الرئيسي" class="hidden lg:flex items-center gap-6">
-          <a href="#preview" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">المعاينة التفاعلية</a>
-          <a href="#features" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">الميزات</a>
-          <a href="#offline" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">الأوفلاين والأمان</a>
-          <a href="#install" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">طريقة التثبيت</a>
-          <a href="#pricing" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">الباقات</a>
-          <a href="#reviews" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">آراء التجار</a>
-          <a href="#faq" class="text-sm font-bold text-light-inverse-primary hover:text-white transition-colors">الأسئلة الشائعة</a>
+          <a href="#preview" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">المعاينة التفاعلية</a>
+          <a href="#features" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">الميزات</a>
+          <a href="#offline" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">الأوفلاين والأمان</a>
+          <a href="#install" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">طريقة التثبيت</a>
+          <a href="#pricing" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">الباقات</a>
+          <a href="#reviews" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">آراء التجار</a>
+          <a href="#faq" class="text-sm font-bold text-light-on-surface-variant hover:text-brand-teal transition-colors">الأسئلة الشائعة</a>
         </nav>
 
         <div class="flex items-center gap-2 shrink-0">
-          <a href="#download" class="js-apk-link inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-light-error text-white text-sm font-bold hover:opacity-95 transition-opacity">
+          <a href="#download" class="js-apk-link cta-emerald inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-white text-xs sm:text-sm font-bold transition-all">
             <span class="material-symbols-outlined text-base" aria-hidden="true">download</span>
-            <span>حمّل التطبيق الآن</span>
+            <span class="hidden sm:inline">حمّل التطبيق الآن</span>
+            <span class="sm:hidden">تحميل</span>
           </a>
-          <button type="button" id="menuToggle" aria-label="فتح القائمة" aria-expanded="false" class="lg:hidden w-10 h-10 rounded-xl bg-light-primary-container text-white flex items-center justify-center">
+          <button type="button" id="menuToggle" aria-label="فتح القائمة" aria-expanded="false" class="lg:hidden w-10 h-10 rounded-xl bg-light-surface-container-low border border-light-outline-variant text-light-primary flex items-center justify-center">
             <span class="material-symbols-outlined text-xl" aria-hidden="true">menu</span>
           </button>
         </div>
       </div>
 
       <!-- قائمة الجوال -->
-      <div id="mobileMenu" class="mobile-menu lg:hidden flex-col gap-1 px-4 pb-4 pt-2 border-t border-light-primary-container bg-light-primary">
-        <a href="#preview" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">المعاينة التفاعلية</a>
-        <a href="#features" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">الميزات</a>
-        <a href="#offline" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">الأوفلاين والأمان</a>
-        <a href="#install" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">طريقة التثبيت</a>
-        <a href="#pricing" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">الباقات والأسعار</a>
-        <a href="#reviews" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">آراء التجار</a>
-        <a href="#faq" class="py-2 px-3 rounded-lg text-sm font-bold text-light-inverse-primary hover:bg-light-primary-container">الأسئلة الشائعة</a>
+      <div id="mobileMenu" class="mobile-menu lg:hidden flex-col gap-1 px-4 pb-4 pt-2 border-t border-light-outline-variant bg-white">
+        <a href="#preview" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">المعاينة التفاعلية</a>
+        <a href="#features" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">الميزات</a>
+        <a href="#offline" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">الأوفلاين والأمان</a>
+        <a href="#install" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">طريقة التثبيت</a>
+        <a href="#pricing" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">الباقات والأسعار</a>
+        <a href="#reviews" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">آراء التجار</a>
+        <a href="#faq" class="py-2.5 px-3 rounded-xl text-sm font-bold text-light-primary hover:bg-light-surface-container-low">الأسئلة الشائعة</a>
+        <a href="privacy.html" class="py-2.5 px-3 rounded-xl text-sm font-bold text-brand-teal hover:bg-[#E6F4F5]">سياسة الخصوصية</a>
       </div>
     </header>
 
     <main class="flex-1">
 
       <!-- ===== 1. القسم الترحيبي (Hero) ===== -->
-      <section id="hero" class="bg-light-primary text-light-on-primary py-10 md:py-16 border-b border-light-primary-container overflow-hidden">
-        <div class="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div class="lg:col-span-7 flex flex-col gap-6">
-            <div class="inline-flex items-center gap-2 self-start px-3.5 py-1.5 rounded-full bg-light-primary-container border border-light-on-primary-container/30">
-              <span class="material-symbols-outlined text-light-secondary-container text-base" aria-hidden="true">verified_user</span>
-              <span class="text-xs md:text-sm font-bold text-light-secondary-container">
-                الإصدار <span class="js-app-version font-mono" dir="ltr">v1.0</span> • يعمل أوفلاين بنسبة 95%
+      <section id="hero" class="hero-gradient text-light-on-primary py-12 sm:py-16 md:py-20 overflow-hidden">
+        <div class="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          <div class="lg:col-span-7 flex flex-col gap-6 text-center lg:text-right items-center lg:items-start">
+            <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20">
+              <span class="material-symbols-outlined text-[#5EEAD4] text-base shrink-0" aria-hidden="true">verified_user</span>
+              <span class="text-xs sm:text-sm font-bold text-[#CCFBF1] leading-snug">
+                فترة تجريبية مجانية 30 يوماً • يعمل أوفلاين 95%
               </span>
             </div>
 
-            <div class="flex flex-col gap-3">
-              <h1 class="font-display text-3xl md:text-4xl lg:text-[40px] leading-tight font-extrabold text-white">
-                دفتر ديون بقالتك في جوالك.. بلا ضياع، بلا لخبطة، وبدون إنترنت
+            <div class="flex flex-col gap-4">
+              <h1 class="font-display text-[26px] sm:text-[34px] md:text-[40px] lg:text-[44px] leading-[1.52] font-extrabold text-white tracking-normal">
+                دفتر ديون بقالتك في جوالك..
+                <span class="block text-[#5EEAD4] mt-1">بلا ضياع، بلا لخبطة، وبدون إنترنت</span>
               </h1>
-              <p class="text-base text-light-inverse-primary max-w-2xl leading-relaxed">
-                صُمم تطبيق <strong>أمان الديون</strong> خصيصاً لأصحاب البقالات والمحلات اليومية؛ سجّل حساب أي زبون في ثوانٍ، حدّد له سقف دين، تابع المتأخرين عن السداد، واطبع كشف حساب لكل زبون أو <strong>تقرير شامل بأرصدة جميع العملاء في ملف PDF واحد</strong> وأرسله عبر واتساب بضغطة زر.
+              <p class="text-[15px] sm:text-base text-slate-200 max-w-2xl leading-[1.9]">
+                صُمم تطبيق <strong class="text-white">أمان الديون</strong> خصيصاً لأصحاب البقالات والمحلات اليومية؛ سجّل حساب أي زبون في ثوانٍ، حدّد له سقف دين، تابع المتأخرين عن السداد، واطبع كشف حساب لكل زبون أو <strong class="text-white">تقرير شامل بأرصدة جميع العملاء في ملف PDF واحد</strong> وأرسله عبر واتساب بضغطة زر.
               </p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-3">
-              <a href="#download" class="js-apk-link inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-error text-white font-bold text-base hover:opacity-95 transition-transform hover:-translate-y-0.5">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto pt-1">
+              <a href="#download" class="js-apk-link cta-emerald inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl text-white font-bold text-sm sm:text-base transition-all hover:-translate-y-0.5">
                 <span class="material-symbols-outlined text-xl" aria-hidden="true">android</span>
                 <span>تحميل مباشر للأندرويد (APK)</span>
               </a>
-              <a href="#" class="js-whatsapp-link inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-primary-container border border-light-inverse-primary/40 text-white font-bold text-base hover:bg-light-secondary transition-colors" target="_blank" rel="noopener">
-                <span class="material-symbols-outlined text-xl" aria-hidden="true">chat</span>
+              <a href="#" class="js-whatsapp-link inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/25 text-white font-bold text-sm sm:text-base hover:bg-white/20 transition-colors" target="_blank" rel="noopener">
+                <span class="material-symbols-outlined text-xl text-[#5EEAD4]" aria-hidden="true">chat</span>
                 <span>تواصل معنا عبر واتساب</span>
               </a>
             </div>
-
-            <div class="grid grid-cols-3 gap-4 pt-4 border-t border-light-primary-container max-w-xl">
-              <div class="flex flex-col gap-1">
-                <span class="js-live-users-count text-2xl font-extrabold text-white tabular-nums">...</span>
-                <span class="text-xs font-semibold text-light-inverse-primary">متجر وتاجر مسجل</span>
-              </div>
-              <div class="flex flex-col gap-1">
-                <span class="text-2xl font-extrabold text-light-secondary-container tabular-nums">5% فقط</span>
-                <span class="text-xs font-semibold text-light-inverse-primary">استخدام للإنترنت</span>
-              </div>
-              <div class="flex flex-col gap-1">
-                <span class="text-2xl font-extrabold text-white tabular-nums">30 يوماً</span>
-                <span class="text-xs font-semibold text-light-inverse-primary">فترة تجريبية مجانية</span>
-              </div>
-            </div>
           </div>
 
+          <!-- معاينة شاشة تسجيل الدخول داخل إطار جوال (HTML/CSS بدون صورة خارجية) -->
           <div class="lg:col-span-5 flex justify-center">
-            <div class="relative w-full max-w-md animate-float">
-              <div class="rounded-3xl overflow-hidden border border-light-on-primary-container/30 bg-light-primary-container p-3 shadow-2xl">
-                <img src="assets/hero_preview.jpg" alt="واجهة تطبيق أمان الديون" class="w-full h-auto rounded-2xl object-cover" />
+            <div class="relative w-full max-w-[300px] animate-float">
+              <div class="rounded-[34px] bg-[#081A2C] p-2.5 border-2 border-light-on-primary-container/40 shadow-2xl">
+                <div class="rounded-[26px] bg-light-surface text-light-on-surface overflow-hidden">
+                  <!-- شريط الحالة العلوي للجوال -->
+                  <div class="flex items-center justify-between px-5 pt-2.5 pb-1.5 text-[10px] font-bold text-light-on-surface-variant" dir="ltr">
+                    <span>9:41</span>
+                    <div class="w-16 h-3.5 rounded-full bg-[#081A2C]"></div>
+                    <div class="flex items-center gap-1">
+                      <span class="material-symbols-outlined text-[12px]" aria-hidden="true">signal_cellular_alt</span>
+                      <span class="material-symbols-outlined text-[12px]" aria-hidden="true">battery_full</span>
+                    </div>
+                  </div>
+
+                  <!-- محتوى شاشة تسجيل الدخول -->
+                  <div class="px-5 pt-4 pb-6 flex flex-col items-center gap-4">
+                    <div class="w-16 h-16 rounded-2xl bg-white border border-light-outline-variant shadow-sm p-1.5 flex items-center justify-center">
+                      <img src="assets/app_logo.png?v=2" alt="شعار أمان الديون" class="w-full h-full object-contain" />
+                    </div>
+
+                    <div class="text-center">
+                      <div class="text-lg font-extrabold text-light-primary">أمان الديون</div>
+                      <div class="text-[11px] font-semibold text-light-on-surface-variant mt-0.5">تسجيل الدخول إلى حساب متجرك</div>
+                    </div>
+
+                    <div class="w-full rounded-2xl bg-white border border-light-outline-variant p-3.5 flex flex-col gap-3 shadow-sm">
+                      <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+                        <span class="material-symbols-outlined text-light-secondary text-base" aria-hidden="true">storefront</span>
+                        <div class="flex flex-col">
+                          <span class="text-[9.5px] text-light-on-surface-variant">المتجر المسجل</span>
+                          <span class="text-xs font-extrabold text-light-primary">متجر الأمان للتجارة</span>
+                        </div>
+                      </div>
+
+                      <div class="flex flex-col gap-1">
+                        <span class="text-[10.5px] font-bold text-light-on-surface-variant px-1">الرمز السري</span>
+                        <div class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-light-surface-container border border-light-outline-variant">
+                          <div class="flex items-center gap-2">
+                            <span class="material-symbols-outlined text-light-secondary text-base" aria-hidden="true">lock</span>
+                            <span class="text-sm font-extrabold tracking-[0.25em] text-light-primary">••••••</span>
+                          </div>
+                          <span class="material-symbols-outlined text-light-outline text-base" aria-hidden="true">visibility_off</span>
+                        </div>
+                      </div>
+
+                      <div class="w-full py-2.5 rounded-xl bg-light-primary text-white text-center text-xs font-extrabold shadow-sm">
+                        تسجيل الدخول
+                      </div>
+
+                      <div class="flex items-center justify-between text-[10px] font-bold pt-0.5 px-1">
+                        <span class="text-light-secondary">نسيت الرمز السري؟</span>
+                        <span class="text-light-on-surface-variant">استعادة نسخة</span>
+                      </div>
+                    </div>
+
+                    <div class="inline-flex items-center gap-1.5 text-[10px] font-bold text-light-success bg-light-success-container px-3 py-1 rounded-full">
+                      <span class="material-symbols-outlined text-[13px]" aria-hidden="true">verified_user</span>
+                      <span>بياناتك محفوظة بأمان داخل جوالك</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -176,45 +223,45 @@
       </section>
 
       <!-- ===== 2. شريط الإحصائيات ===== -->
-      <section aria-label="إحصائيات التطبيق" class="bg-white border-b border-light-outline-variant py-6">
-        <div class="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="p-4 rounded-2xl bg-light-surface-container-low border border-light-outline-variant flex items-center gap-3">
-            <div class="w-12 h-12 rounded-xl bg-light-primary text-white flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-2xl" aria-hidden="true">storefront</span>
+      <section aria-label="إحصائيات التطبيق" class="bg-white border-b border-light-outline-variant py-6 sm:py-8">
+        <div class="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="card-soft p-3.5 sm:p-4 rounded-2xl bg-light-surface border border-light-outline-variant flex items-center gap-3">
+            <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-light-primary text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-xl sm:text-2xl" aria-hidden="true">storefront</span>
             </div>
             <div class="flex flex-col min-w-0">
-              <span class="js-live-users-count text-xl font-extrabold text-light-primary tabular-nums">...</span>
-              <span class="text-xs font-semibold text-light-on-surface-variant">عدد المتاجر النشطة</span>
+              <span class="js-live-users-count text-lg sm:text-xl font-extrabold text-light-primary tabular-nums leading-snug">...</span>
+              <span class="text-[11px] sm:text-xs font-semibold text-light-on-surface-variant leading-snug">عدد المتاجر النشطة</span>
             </div>
           </div>
 
-          <div class="p-4 rounded-2xl bg-light-surface-container-low border border-light-outline-variant flex items-center gap-3">
-            <div class="w-12 h-12 rounded-xl bg-light-secondary text-white flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-2xl" aria-hidden="true">wifi_off</span>
+          <div class="card-soft p-3.5 sm:p-4 rounded-2xl bg-light-surface border border-light-outline-variant flex items-center gap-3">
+            <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-light-secondary text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-xl sm:text-2xl" aria-hidden="true">wifi_off</span>
             </div>
             <div class="flex flex-col min-w-0">
-              <span class="text-xl font-extrabold text-light-secondary tabular-nums">95%</span>
-              <span class="text-xs font-semibold text-light-on-surface-variant">عمل كامل بدون إنترنت</span>
+              <span class="text-lg sm:text-xl font-extrabold text-light-secondary tabular-nums leading-snug">95%</span>
+              <span class="text-[11px] sm:text-xs font-semibold text-light-on-surface-variant leading-snug">عمل كامل بدون إنترنت</span>
             </div>
           </div>
 
-          <div class="p-4 rounded-2xl bg-light-surface-container-low border border-light-outline-variant flex items-center gap-3">
-            <div class="w-12 h-12 rounded-xl bg-light-success text-white flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-2xl" aria-hidden="true">cloud_sync</span>
+          <div class="card-soft p-3.5 sm:p-4 rounded-2xl bg-light-surface border border-light-outline-variant flex items-center gap-3">
+            <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#00A884] text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-xl sm:text-2xl" aria-hidden="true">cloud_sync</span>
             </div>
             <div class="flex flex-col min-w-0">
-              <span class="text-xl font-extrabold text-light-success tabular-nums">5%</span>
-              <span class="text-xs font-semibold text-light-on-surface-variant">إنترنت للتسجيل والنسخ فقط</span>
+              <span class="text-lg sm:text-xl font-extrabold text-[#008B6E] tabular-nums leading-snug">5%</span>
+              <span class="text-[11px] sm:text-xs font-semibold text-light-on-surface-variant leading-snug">إنترنت للتسجيل والنسخ فقط</span>
             </div>
           </div>
 
-          <div class="p-4 rounded-2xl bg-light-surface-container-low border border-light-outline-variant flex items-center gap-3">
-            <div class="w-12 h-12 rounded-xl bg-light-error text-white flex items-center justify-center shrink-0">
-              <span class="material-symbols-outlined text-2xl" aria-hidden="true">new_releases</span>
+          <div class="card-soft p-3.5 sm:p-4 rounded-2xl bg-light-surface border border-light-outline-variant flex items-center gap-3">
+            <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-xl sm:text-2xl" aria-hidden="true">new_releases</span>
             </div>
             <div class="flex flex-col min-w-0">
-              <span class="js-app-version font-mono text-xl font-bold text-light-primary tabular-nums" dir="ltr">v1.0</span>
-              <span class="text-xs font-semibold text-light-on-surface-variant">أحدث إصدار رسمي</span>
+              <span class="js-app-version font-mono text-lg sm:text-xl font-bold text-light-primary tabular-nums leading-snug" dir="ltr">v1.0</span>
+              <span class="text-[11px] sm:text-xs font-semibold text-light-on-surface-variant leading-snug">أحدث إصدار رسمي</span>
             </div>
           </div>
         </div>
@@ -263,7 +310,7 @@
 
                   <!-- طبقة تفعيل لطيفة للجوال فقط حتى لا يعلق تمرير الصفحة -->
                   <div id="demoMobileGate" class="demo-mobile-gate">
-                    <button type="button" id="demoMobileStartBtn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-light-error text-white text-xs font-extrabold shadow-xl">
+                    <button type="button" id="demoMobileStartBtn" class="cta-emerald inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs font-extrabold shadow-xl">
                       <span class="material-symbols-outlined text-base">touch_app</span>
                       <span>اضغط لتجربة التطبيق بنفسك</span>
                     </button>
@@ -316,23 +363,23 @@
               <p class="text-sm text-light-on-surface-variant leading-relaxed">أول ما يسدد الزبون أي دفعة (كاملة أو جزئية)، يخصمها التطبيق تلقائياً من أقدم فواتيره المفتوحة ويوضح لك المدفوع والمتبقي بدون حسبة يدوية.</p>
             </article>
 
-            <article class="p-5 rounded-2xl bg-white border-2 border-light-error/60 shadow-sm flex flex-col gap-3 hover:-translate-y-1 transition-transform">
+            <article class="card-soft p-5 rounded-2xl bg-white border-2 border-[#00A884]/70 shadow-sm flex flex-col gap-3">
               <div class="flex items-center justify-between">
-                <div class="w-11 h-11 rounded-xl bg-light-error-container text-light-on-error-container flex items-center justify-center">
+                <div class="w-11 h-11 rounded-xl bg-[#E6F4F5] text-brand-teal flex items-center justify-center">
                   <span class="material-symbols-outlined text-2xl" aria-hidden="true">summarize</span>
                 </div>
                 <span class="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">ميزة ذهبية</span>
               </div>
-              <h3 class="text-base font-extrabold text-light-primary">تقرير أرصدة جميع العملاء PDF</h3>
-              <p class="text-sm text-light-on-surface-variant leading-relaxed">بضغطة زر واحدة استخرج ملف PDF مقاس A4 يجمع <strong>كل من عليه دين</strong> (مرتبين من الأعلى) و<strong>من له فلوس</strong> مع الإجمالي العام — مثالي لجرد بقالتك!</p>
+              <h3 class="text-base font-extrabold text-light-primary">تقرير أرصدة جميع العملاء</h3>
+              <p class="text-sm text-light-on-surface-variant leading-relaxed">بضغطة زر واحدة استخرج تقريراً جاهزاً للطباعة يجمع <strong>كل من عليه دين</strong> (مرتبين من الأعلى) و<strong>من له فلوس</strong> مع الإجمالي العام — مثالي لجرد حسابات متجرك.</p>
             </article>
 
             <article class="p-5 rounded-2xl bg-white border border-light-outline-variant flex flex-col gap-3 hover:-translate-y-1 transition-transform">
               <div class="w-11 h-11 rounded-xl bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
                 <span class="material-symbols-outlined text-2xl" aria-hidden="true">picture_as_pdf</span>
               </div>
-              <h3 class="text-base font-extrabold text-light-primary">كشف حساب رسمي لكل زبون</h3>
-              <p class="text-sm text-light-on-surface-variant leading-relaxed">اختر الفترة (من - إلى) أو الفواتير غير المسددة فقط، وصدّر كشف حساب PDF مرتب يحمل اسم بقالتك ورقمك وشاركه للزبون عبر واتساب فوراً.</p>
+              <h3 class="text-base font-extrabold text-light-primary">كشف حساب رسمي لكل عميل</h3>
+              <p class="text-sm text-light-on-surface-variant leading-relaxed">اختر الفترة التي تريدها أو الفواتير غير المسددة فقط، واستخرج كشف حساب منظماً باسم متجرك ورقمك وأرسله للعميل عبر واتساب فوراً.</p>
             </article>
 
             <article class="p-5 rounded-2xl bg-white border border-light-outline-variant flex flex-col gap-3 hover:-translate-y-1 transition-transform">
@@ -371,7 +418,7 @@
       </section>
 
       <!-- ===== 5. الأوفلاين والأمان ===== -->
-      <section id="offline" class="py-16 bg-light-primary text-white">
+      <section id="offline" class="py-16 hero-gradient text-white">
         <div class="max-w-7xl mx-auto px-4 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div class="lg:col-span-6 flex flex-col gap-5">
             <span class="text-xs font-bold self-start px-3.5 py-1 rounded-full bg-light-primary-container text-light-secondary-container">الأمان والعمل دون إنترنت</span>
@@ -407,8 +454,8 @@
           <div class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="p-6 rounded-2xl bg-light-primary-container border border-light-on-primary-container/30 flex flex-col gap-2">
               <span class="material-symbols-outlined text-light-secondary-container text-4xl" aria-hidden="true">lock</span>
-              <h3 class="text-lg font-bold text-white">حفظ محلي وخصوصية تامة</h3>
-              <p class="text-sm text-light-inverse-primary leading-relaxed">بياناتك محفوظة في جهازك بأعلى معايير الخصوصية ومحمية بكلمة مرور ولا يطلع عليها أي طرف ثالث.</p>
+              <h3 class="text-lg font-bold text-white">حفظ آمن وخصوصية تامة</h3>
+              <p class="text-sm text-light-inverse-primary leading-relaxed">بياناتك محفوظة داخل جوالك ومحمية برمز سري خاص بك، ولا يستطيع أحد الاطلاع عليها غيرك.</p>
             </div>
             <div class="p-6 rounded-2xl bg-light-primary-container border border-light-on-primary-container/30 flex flex-col gap-2">
               <span class="material-symbols-outlined text-light-secondary-container text-4xl" aria-hidden="true">backup</span>
@@ -428,14 +475,14 @@
           </div>
 
           <div class="rounded-2xl overflow-hidden border border-light-outline-variant bg-white shadow-sm">
-            <div class="grid grid-cols-12 bg-light-primary text-white p-4 font-bold text-sm md:text-base">
+            <div class="grid grid-cols-12 hero-gradient text-white px-3 py-3.5 sm:p-4 font-bold text-xs sm:text-sm md:text-base">
               <div class="col-span-4">وجه المقارنة</div>
-              <div class="col-span-4 text-center text-light-secondary-container">تطبيق أمان الديون</div>
-              <div class="col-span-4 text-center text-light-inverse-primary">الدفتر الورقي</div>
+              <div class="col-span-4 text-center text-[#5EEAD4]">تطبيق أمان الديون</div>
+              <div class="col-span-4 text-center text-slate-300">الدفتر الورقي</div>
             </div>
 
-            <div class="divide-y divide-light-outline-variant text-xs md:text-sm">
-              <div class="grid grid-cols-12 p-4 items-center gap-2">
+            <div class="divide-y divide-light-outline-variant text-[11.5px] sm:text-xs md:text-sm leading-relaxed">
+              <div class="grid grid-cols-12 px-3 py-3.5 sm:p-4 items-center gap-2">
                 <div class="col-span-4 font-bold text-light-primary">البحث والوصول للحساب</div>
                 <div class="col-span-4 text-center font-semibold text-light-success">أقل من ثانية بالاسم أو الرقم</div>
                 <div class="col-span-4 text-center text-light-error">تقليب صفحات وإضاعة وقت</div>
@@ -475,10 +522,10 @@
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div class="p-6 rounded-2xl bg-white border border-light-outline-variant flex flex-col gap-3">
-              <div class="w-11 h-11 rounded-xl bg-light-error text-white font-extrabold text-lg flex items-center justify-center">1</div>
-              <h3 class="text-base font-extrabold text-light-primary">اضغط على زر التحميل المباشر</h3>
-              <p class="text-sm text-light-on-surface-variant leading-relaxed">سينزل ملف التطبيق <code class="font-mono text-xs bg-light-surface-container px-1.5 py-0.5 rounded">debtaman.apk</code> مباشرة إلى تنزيلات المتصفح في جوالك بدون أي صفحات خارجية.</p>
+            <div class="card-soft p-6 rounded-2xl bg-white border border-light-outline-variant flex flex-col gap-3">
+              <div class="w-11 h-11 rounded-xl bg-[#00A884] text-white font-extrabold text-lg flex items-center justify-center">1</div>
+              <h3 class="text-base font-extrabold text-light-primary">اضغط على زر تحميل التطبيق</h3>
+              <p class="text-sm text-light-on-surface-variant leading-relaxed">سيبدأ تنزيل ملف التطبيق مباشرة إلى جوالك بدون أي إعلانات أو صفحات خارجية.</p>
             </div>
 
             <div class="p-6 rounded-2xl bg-white border border-light-outline-variant flex flex-col gap-3">
@@ -523,9 +570,9 @@
                   <span class="text-xs text-light-on-surface-variant">/ أول 30 يوماً</span>
                 </div>
                 <ul class="flex flex-col gap-2.5 text-sm pt-2">
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>كافة ميزات التطبيق مفتوحة بالكامل</span></li>
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>عدد غير محدود من العملاء والفواتير</span></li>
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>لا يتطلب بطاقة بنكية للبدء</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>جميع ميزات التطبيق متاحة بالكامل</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>إضافة عدد غير محدود من العملاء والفواتير</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>ابدأ فوراً بدون أي التزام أو دفع مسبق</span></li>
                 </ul>
               </div>
               <a href="#download" class="js-apk-link w-full text-center py-3 rounded-xl border border-light-primary text-light-primary font-bold text-sm hover:bg-light-surface-container transition-colors">ابدأ التجربة المجانية</a>
@@ -541,8 +588,8 @@
                   <span class="text-xs text-light-on-surface-variant">/ شهرياً</span>
                 </div>
                 <ul class="flex flex-col gap-2.5 text-sm pt-2">
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>عمل كامل بدون إنترنت + مزامنة سحابية</span></li>
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>تصدير كشوفات PDF A4 ومشاركة واتساب</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>يعمل بدون إنترنت مع حفظ تلقائي على الإنترنت</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>تصدير كشوفات حساب جاهزة للطباعة ومشاركتها عبر واتساب</span></li>
                   <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-success text-base">check</span><span>دعم فني مباشر عبر واتساب</span></li>
                 </ul>
               </div>
@@ -550,24 +597,24 @@
             </div>
 
             <!-- السنوية -->
-            <div class="p-6 rounded-2xl bg-light-primary text-white border-2 border-light-error flex flex-col justify-between gap-6">
+            <div class="p-6 rounded-2xl hero-gradient text-white border-2 border-[#00A884] shadow-xl flex flex-col justify-between gap-6">
               <div class="flex flex-col gap-4">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-bold text-light-secondary-container">الأكثر توفيراً</span>
-                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-light-error text-white">توفير أكبر</span>
+                  <span class="text-xs font-bold text-[#5EEAD4]">الأكثر توفيراً</span>
+                  <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#00A884] text-white">توفير أكبر</span>
                 </div>
                 <h3 class="text-xl font-extrabold text-white">الاشتراك السنوي</h3>
                 <div class="flex items-baseline gap-1.5">
                   <span id="yearlyPriceValue" class="text-4xl font-extrabold text-white tabular-nums">25,000 ر.ي</span>
-                  <span class="text-xs text-light-inverse-primary">/ سنوياً</span>
+                  <span class="text-xs text-slate-200">/ سنوياً</span>
                 </div>
-                <ul class="flex flex-col gap-2.5 text-sm text-light-inverse-primary pt-2">
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-secondary-container text-base">check</span><span>جميع ميزات الاشتراك الشهري طوال العام</span></li>
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-secondary-container text-base">check</span><span>تحديثات مستمرة ومجانية لجميع الإصدارات</span></li>
-                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-light-secondary-container text-base">check</span><span>أولوية الدعم الفني والمساعدة في نقل البيانات</span></li>
+                <ul class="flex flex-col gap-2.5 text-sm text-slate-200 pt-2">
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-[#5EEAD4] text-base">check</span><span>جميع ميزات الاشتراك الشهري لمدة سنة كاملة</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-[#5EEAD4] text-base">check</span><span>تحديثات مجانية ومستمرة طوال فترة الاشتراك</span></li>
+                  <li class="flex items-center gap-2"><span class="material-symbols-outlined text-[#5EEAD4] text-base">check</span><span>دعم فني سريع ومساعدة في نقل حساباتك عند تغيير الجوال</span></li>
                 </ul>
               </div>
-              <a href="#" class="js-subscribe-yearly w-full text-center py-3 rounded-xl bg-light-error text-white font-bold text-sm hover:opacity-95 transition-opacity" target="_blank" rel="noopener">اشترك سنوياً عبر واتساب</a>
+              <a href="#" class="js-subscribe-yearly cta-emerald w-full text-center py-3 rounded-xl text-white font-bold text-sm transition-all" target="_blank" rel="noopener">اشترك سنوياً عبر واتساب</a>
             </div>
           </div>
         </div>
@@ -576,23 +623,23 @@
       <!-- ===== 9. قسم التحميل المباشر + رمز QR الحقيقي من رابط الشيت ===== -->
       <section id="download" class="py-16 bg-light-surface-container-low border-t border-light-outline-variant">
         <div class="max-w-5xl mx-auto px-4 md:px-8">
-          <div class="rounded-3xl bg-light-primary text-white p-6 md:p-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-center border border-light-primary-container shadow-xl">
-            <div class="md:col-span-8 flex flex-col gap-4">
+          <div class="rounded-3xl hero-gradient text-white p-6 md:p-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-center border border-white/10 shadow-2xl">
+            <div class="md:col-span-8 flex flex-col gap-4 text-center md:text-right items-center md:items-start">
               <div class="flex items-center gap-2">
-                <span class="js-app-version font-mono text-xs px-3 py-1 rounded-full bg-light-primary-container text-light-secondary-container tabular-nums" dir="ltr">v1.0</span>
-                <span class="text-xs font-semibold text-light-inverse-primary">تحميل مباشر ومجاني للأندرويد</span>
+                <span class="js-app-version font-mono text-xs px-3 py-1 rounded-full bg-white/15 text-[#5EEAD4] font-bold tabular-nums" dir="ltr">v1.0</span>
+                <span class="text-xs font-semibold text-slate-200">تحميل مباشر ومجاني للأندرويد</span>
               </div>
-              <h2 class="font-headline text-2xl md:text-3xl font-extrabold text-white">حمّل تطبيق أمان الديون مباشرة على جوالك</h2>
-              <p class="text-sm md:text-base text-light-inverse-primary leading-relaxed">
+              <h2 class="font-headline text-2xl md:text-3xl leading-[1.48] font-extrabold text-white">حمّل تطبيق أمان الديون مباشرة على جوالك</h2>
+              <p class="text-sm md:text-base text-slate-200 leading-[1.85]">
                 بضغطة زر واحدة يبدأ تنزيل ملف التثبيت مباشرة في تنزيلات المتصفح، أو امسح رمز الـ QR بكاميرا جوالك للتحميل الفوري.
               </p>
-              <div class="flex flex-wrap items-center gap-3 pt-1">
-                <a href="#" id="mainApkDownloadBtn" class="js-apk-link inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-error text-white font-bold text-sm md:text-base hover:opacity-95 transition-opacity">
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto pt-1">
+                <a href="#" id="mainApkDownloadBtn" class="js-apk-link cta-emerald inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-white font-bold text-sm md:text-base transition-all">
                   <span class="material-symbols-outlined text-xl" aria-hidden="true">download</span>
                   <span>تنزيل مباشر للأندرويد (APK)</span>
                 </a>
-                <a href="#" class="js-whatsapp-link inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-light-success text-white font-bold text-sm md:text-base hover:opacity-95 transition-opacity" target="_blank" rel="noopener">
-                  <span class="material-symbols-outlined text-xl" aria-hidden="true">chat</span>
+                <a href="#" class="js-whatsapp-link inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/10 border border-white/25 text-white font-bold text-sm md:text-base hover:bg-white/20 transition-colors" target="_blank" rel="noopener">
+                  <span class="material-symbols-outlined text-xl text-[#5EEAD4]" aria-hidden="true">chat</span>
                   <span>اطلب الرابط عبر واتساب</span>
                 </a>
               </div>
@@ -656,17 +703,18 @@
     </main>
 
     <!-- ===== التذييل (Footer) ===== -->
-    <footer class="bg-light-primary text-white border-t border-light-primary-container py-6">
-      <div class="max-w-7xl mx-auto px-4 md:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
+    <footer class="hero-gradient text-white border-t border-white/10 py-8">
+      <div class="max-w-7xl mx-auto px-4 md:px-8 flex flex-col md:flex-row items-center justify-between gap-5 text-center md:text-right">
         <div class="flex items-center gap-3">
-          <img src="assets/app_logo.png" alt="شعار أمان الديون" class="w-9 h-9 object-contain rounded-lg bg-white/10 p-1" />
+          <img src="assets/app_logo.png?v=2" alt="شعار أمان الديون" class="w-9 h-9 object-contain rounded-lg bg-white p-0.5" />
           <div class="flex flex-col">
             <span class="font-headline text-base font-bold text-white">أمان الديون</span>
-            <span class="text-xs text-light-inverse-primary">دقة وأمان في متابعة حساباتكم • الإصدار <span class="js-app-version font-mono" dir="ltr">v1.0</span></span>
+            <span class="text-xs text-slate-300">دقة وأمان في متابعة حساباتكم • الإصدار <span class="js-app-version font-mono" dir="ltr">v1.0</span></span>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-5 text-xs font-semibold text-light-inverse-primary">
+        <div class="flex flex-wrap items-center justify-center gap-4 sm:gap-5 text-xs font-semibold text-slate-200">
           <a href="#preview" class="hover:text-white">المعاينة التفاعلية</a>
+          <a href="privacy.html" class="hover:text-white">سياسة الخصوصية</a>
           <a href="#features" class="hover:text-white">الميزات</a>
           <a href="#install" class="hover:text-white">طريقة التثبيت</a>
           <a href="#pricing" class="hover:text-white">الباقات</a>

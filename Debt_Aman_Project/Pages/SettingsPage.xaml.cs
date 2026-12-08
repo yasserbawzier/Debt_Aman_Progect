@@ -31,8 +31,19 @@ public partial class SettingsPage : ContentPage
     private bool _isCloudSyncing;
     private bool _isRefreshingSubscription;
     private bool _isExportingAllDebtsPdf;
+    private bool _isDownloadingAllReports;
+    private CancellationTokenSource? _allDebtsExportCts;
     private string? _lastAllDebtsPdfPath;
+    private readonly List<GeneratedReportFile> _generatedAllDebtsFiles = new();
     private const double BusyOpacity = 0.6;
+    private const int LoadingRenderDelayMs = 90;
+
+    private sealed record GeneratedReportFile(
+        bool IsCreditSection,
+        string DisplayTitle,
+        string Subtitle,
+        string SuggestedFileName,
+        string CacheFilePath);
 
     public SettingsPage(
         StoreService storeService,
@@ -51,12 +62,19 @@ public partial class SettingsPage : ContentPage
 
         InitializeStaticVisuals();
         SelectTemplateTab(TemplateKind.Receipt);
+        CleanupOrphanReportCacheFiles();
     }
 
     protected override async void OnAppearing()
     {
         base.OnAppearing();
         await LoadStoreInfoAsync();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        ClearGeneratedAllDebtsFiles();
     }
 
     /// <summary>
@@ -311,6 +329,7 @@ public partial class SettingsPage : ContentPage
         BackupChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
         AllDebtsReportIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ReceiptLong");
         AllDebtsChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        DownloadAllReportsIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Download");
         TemplatesIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
         ReceiptTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Payments");
         InvoiceTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ReceiptLong");
@@ -322,6 +341,8 @@ public partial class SettingsPage : ContentPage
         InfoIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Info");
         SupportIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SupportAgent");
         SupportChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
+        PrivacyIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Info");
+        PrivacyChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
         DeleteAccountIconPath.Data = IconGeometryHelper.GetGeometry("Icon_DeleteForever");
         DeleteChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
 
@@ -352,6 +373,11 @@ public partial class SettingsPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
+        if (_isExportingAllDebtsPdf)
+        {
+            return true;
+        }
+
         if (AllDebtsPdfReadyOverlay.IsVisible)
         {
             AllDebtsPdfReadyOverlay.IsVisible = false;
@@ -366,7 +392,8 @@ public partial class SettingsPage : ContentPage
             return true;
         }
 
-        // نعيد التاجر إلى شاشة العملاء الرئيسية فورًا عند ضغط زر الرجوع بدل إغلاق التطبيق.
+        // نعيد التاجر إلى شاشة العملاء الرئيسية فورًا عند ضغط زر الرجوع بدل إغلاق التطبيق مع حذف ملفات التقارير المؤقتة.
+        ClearGeneratedAllDebtsFiles();
         Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage", false));
         return true;
     }
@@ -553,7 +580,8 @@ public partial class SettingsPage : ContentPage
     }
 
     /// <summary>
-    /// يصدّر تقرير الديون الشامل PDF لجميع العملاء الذين عليهم ديون مع الإجمالي العام للمتجر ويفتحه مباشرة.
+    /// يصدّر تقرير الأرصدة الشامل PDF مقسّمًا تلقائيًا إلى ملفات مستقلة (بحد أقصى 180 عميلًا لكل ملف)
+    /// ويعرضها مباشرة أسفل خيار «تقرير أرصدة جميع العملاء» مع أزرار العرض والتنزيل للجوال والمشاركة.
     /// </summary>
     private async void OnAllDebtsReportTapped(object? sender, TappedEventArgs e)
     {
@@ -563,53 +591,400 @@ public partial class SettingsPage : ContentPage
         }
 
         _isExportingAllDebtsPdf = true;
-        AllDebtsReportRow.Opacity = BusyOpacity;
+        _allDebtsExportCts?.Dispose();
+        _allDebtsExportCts = new CancellationTokenSource();
+        CancellationToken cancellationToken = _allDebtsExportCts.Token;
+
+        SetAllDebtsLoadingVisible(true, "يرجى الانتظار قليلاً، جاري جلب أرصدة العملاء...");
 
         try
         {
-            DeleteAllDebtsPdfFile();
+            // نمنح أندرويد مهلة كافية لرسم نافذة الانتظار قبل بدء أي عمل ثقيل.
+            await Task.Delay(LoadingRenderDelayMs, cancellationToken);
+            ClearGeneratedAllDebtsFiles();
 
-            Store? store = await _storeService.GetStoreAsync();
-            List<Customer> debtors = await _customerService.GetAllDebtorsForReportAsync();
-            List<Customer> creditors = await _customerService.GetAllCreditorsForReportAsync();
-            decimal totalDebt = debtors.Sum(c => c.Balance);
-            decimal totalCredit = creditors.Sum(c => Math.Abs(c.Balance));
+            AllDebtsReportData reportData = await BuildAllDebtsReportDataAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
-            string? cairoRegular = await TryLoadPackageAssetBase64Async("Cairo-Regular.ttf");
-            string? cairoBold = await TryLoadPackageAssetBase64Async("Cairo-Bold.ttf");
-            byte[]? logoBytes = await TryLoadPackageAssetBytesAsync("app_logo_pdf.png");
-
-            var reportData = new AllDebtsReportData
+            int totalCustomers = reportData.Debtors.Count + reportData.Creditors.Count;
+            if (totalCustomers == 0)
             {
-                StoreName = string.IsNullOrWhiteSpace(store?.StoreName) ? "أمان الديون" : store.StoreName,
-                StorePhone = store?.StorePhone ?? string.Empty,
-                GeneratedAt = DateTime.Now,
-                Debtors = debtors,
-                TotalDebt = totalDebt,
-                Creditors = creditors,
-                TotalCredit = totalCredit,
-                LogoBytes = logoBytes
-            };
+                SetAllDebtsLoadingVisible(false);
+                await DisplayAlertAsync("تنبيه", "لا يوجد عملاء عليهم ديون أو لهم أرصدة حاليًا.", "حسناً");
+                return;
+            }
 
-            string pdfPath = System.IO.Path.Combine(FileSystem.CacheDirectory, $"تقرير_الديون_الشامل_{DateTime.Now:yyyyMMdd_HHmmss}.pdf");
-            string html = _allDebtsReportPdfService.BuildReportHtml(reportData, cairoRegular, cairoBold);
-            await PlatformPdfExporter.ExportHtmlToPdfAsync(html, pdfPath);
-            _lastAllDebtsPdfPath = pdfPath;
+            UpdateAllDebtsLoadingStatus($"تم جلب {totalCustomers} عميل، جاري تقسيم وتجهيز الملفات...");
+            List<AllDebtsReportPart> parts = await BuildAllDebtsReportPartsAsync(reportData);
+            cancellationToken.ThrowIfCancellationRequested();
 
-            AllDebtsPdfReadyOverlay.Load("تقرير الديون الشامل");
-            AllDebtsPdfReadyOverlay.IsVisible = true;
-            await OpenAllDebtsPdfAsync();
+            await GenerateAllDebtsPdfFilesAsync(parts, cancellationToken);
+            RenderGeneratedAllDebtsFilesList(totalCustomers);
+        }
+        catch (OperationCanceledException)
+        {
+            // عند ضغط المستخدم على زر «إلغاء» نوقف العملية فورًا ونحذف أي ملفات جزئية دون رسالة خطأ.
+            ClearGeneratedAllDebtsFiles();
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"فشل تصدير تقرير الديون الشامل PDF: {ex}");
-            await DisplayAlertAsync("تنبيه", "تعذّر إنشاء تقرير الديون الشامل PDF. يرجى المحاولة مرة أخرى.", "حسناً");
+            ClearGeneratedAllDebtsFiles();
+            SetAllDebtsLoadingVisible(false);
+            await DisplayAlertAsync("تنبيه", "تعذّر إنشاء ملفات كشف الأرصدة PDF. يرجى المحاولة مرة أخرى.", "حسناً");
         }
         finally
         {
-            AllDebtsReportRow.Opacity = 1;
+            SetAllDebtsLoadingVisible(false);
+            _allDebtsExportCts?.Dispose();
+            _allDebtsExportCts = null;
             _isExportingAllDebtsPdf = false;
         }
+    }
+
+    /// <summary>
+    /// يوقف عملية إنشاء ملفات كشف الأرصدة فورًا عند ضغط المستخدم على زر «إلغاء».
+    /// </summary>
+    private void OnCancelAllDebtsExportTapped(object? sender, TappedEventArgs e)
+    {
+        if (_allDebtsExportCts is null || _allDebtsExportCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        UpdateAllDebtsLoadingStatus("جاري إلغاء العملية...");
+        _allDebtsExportCts.Cancel();
+    }
+
+    /// <summary>
+    /// يفتح شاشة اختيار المجلد للمستخدم ثم ينزّل جميع ملفات كشف الأرصدة المُنشأة داخل المجلد المختار.
+    /// </summary>
+    private async void OnDownloadAllReportsTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isDownloadingAllReports || _generatedAllDebtsFiles.Count == 0)
+        {
+            return;
+        }
+
+        _isDownloadingAllReports = true;
+        DownloadAllReportsButton.Opacity = BusyOpacity;
+
+        try
+        {
+            var filesToSave = _generatedAllDebtsFiles
+                .Select(f => (f.CacheFilePath, f.SuggestedFileName))
+                .ToList();
+
+            int savedCount = await PlatformPdfExporter.SavePdfsToChosenFolderAsync(filesToSave);
+            if (savedCount > 0)
+            {
+                await DisplayAlertAsync("تم التنزيل بنجاح", $"تم حفظ {savedCount} ملفات داخل المجلد الذي اخترته بنجاح.", "حسناً");
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تنزيل جميع الملفات للمجلد المختار: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر حفظ الملفات في المجلد المختار. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            DownloadAllReportsButton.Opacity = 1;
+            _isDownloadingAllReports = false;
+        }
+    }
+
+    private async Task<List<AllDebtsReportPart>> BuildAllDebtsReportPartsAsync(AllDebtsReportData reportData)
+    {
+        string? cairoRegular = await TryLoadPackageAssetBase64Async("Cairo-Regular.ttf");
+        string? cairoBold = await TryLoadPackageAssetBase64Async("Cairo-Bold.ttf");
+
+        return await Task.Run(() =>
+            _allDebtsReportPdfService.BuildReportParts(reportData, cairoRegular, cairoBold));
+    }
+
+    private async Task GenerateAllDebtsPdfFilesAsync(List<AllDebtsReportPart> parts, CancellationToken cancellationToken)
+    {
+        int totalFiles = parts.Count;
+        for (int i = 0; i < totalFiles; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AllDebtsReportPart part = parts[i];
+            int currentFile = i + 1;
+            UpdateAllDebtsLoadingStatus($"جاري إنشاء الملف {currentFile} من {totalFiles}...\nيمكنك الضغط على إلغاء لإيقاف العملية");
+            await Task.Delay(LoadingRenderDelayMs, cancellationToken);
+
+            string cachePath = System.IO.Path.Combine(FileSystem.CacheDirectory, part.SuggestedFileName);
+            await PlatformPdfExporter.ExportHtmlBatchesToPdfAsync(
+                part.HtmlBatches,
+                part.FullHtml,
+                cachePath,
+                onBatchProgress: null,
+                cancellationToken: cancellationToken);
+
+            _generatedAllDebtsFiles.Add(new GeneratedReportFile(
+                part.IsCreditSection,
+                part.DisplayTitle,
+                part.Subtitle,
+                part.SuggestedFileName,
+                cachePath));
+        }
+    }
+
+    private void RenderGeneratedAllDebtsFilesList(int totalCustomers)
+    {
+        AllDebtsFilesList.Children.Clear();
+        int count = _generatedAllDebtsFiles.Count;
+        AllDebtsFilesSummaryLabel.Text = $"ملفات كشف الأرصدة ({count} ملف • {totalCustomers} عميل) — اضغط على الملف للعرض";
+
+        for (int i = 0; i < count; i++)
+        {
+            if (i > 0)
+            {
+                AllDebtsFilesList.Children.Add(new BoxView
+                {
+                    HeightRequest = 1,
+                    Color = GetColorResource("LightOutlineVariant")
+                });
+            }
+
+            AllDebtsFilesList.Children.Add(CreateGeneratedFileRow(_generatedAllDebtsFiles[i]));
+        }
+
+        AllDebtsFilesContainer.IsVisible = count > 0;
+    }
+
+    /// <summary>
+    /// يبني صفًا مدمجًا على شكل جدول لملف PDF واحد: اسم الملف وعدد العملاء يمينًا (الضغط يفتحه) وبجواره أيقونتا التنزيل والمشاركة.
+    /// </summary>
+    private Grid CreateGeneratedFileRow(GeneratedReportFile file)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            ColumnSpacing = 8,
+            Padding = new Thickness(12, 9)
+        };
+
+        var infoStack = new VerticalStackLayout
+        {
+            Spacing = 1,
+            VerticalOptions = LayoutOptions.Center
+        };
+        infoStack.Children.Add(new Label
+        {
+            Text = file.DisplayTitle,
+            FontFamily = "CairoBold",
+            FontSize = 13.5,
+            TextColor = file.IsCreditSection ? GetColorResource("CreditBlue") : GetColorResource("BrandNavy")
+        });
+        infoStack.Children.Add(new Label
+        {
+            Text = file.Subtitle,
+            FontFamily = "CairoRegular",
+            FontSize = 11,
+            TextColor = GetColorResource("LightOnSurfaceVariant")
+        });
+
+        var openTap = new TapGestureRecognizer();
+        openTap.Tapped += async (_, _) => await OpenSpecificPdfAsync(file.CacheFilePath, file.DisplayTitle);
+        infoStack.GestureRecognizers.Add(openTap);
+
+        Border downloadBtn = CreateReportIconButton(
+            "Icon_Download",
+            GetColorResource("SuccessGreenContainer"),
+            GetColorResource("SuccessGreenOnContainer"),
+            () => DownloadGeneratedReportAsync(file));
+
+        Border shareBtn = CreateReportIconButton(
+            "Icon_Share",
+            GetColorResource("LightSurfaceContainer"),
+            GetColorResource("BrandNavy"),
+            () => ShareSpecificPdfAsync(file.CacheFilePath, file.DisplayTitle));
+
+        row.Add(infoStack, 0, 0);
+        row.Add(downloadBtn, 1, 0);
+        row.Add(shareBtn, 2, 0);
+        return row;
+    }
+
+    private static Border CreateReportIconButton(string iconKey, Color bgColor, Color iconColor, Func<Task> onTap)
+    {
+        var button = new Border
+        {
+            WidthRequest = 34,
+            HeightRequest = 34,
+            BackgroundColor = bgColor,
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 9 },
+            Padding = new Thickness(7),
+            VerticalOptions = LayoutOptions.Center,
+            Content = new Microsoft.Maui.Controls.Shapes.Path
+            {
+                Data = IconGeometryHelper.GetGeometry(iconKey),
+                Fill = iconColor,
+                WidthRequest = 18,
+                HeightRequest = 18,
+                Aspect = Stretch.Uniform,
+                HorizontalOptions = LayoutOptions.Center,
+                VerticalOptions = LayoutOptions.Center
+            }
+        };
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) => await onTap();
+        button.GestureRecognizers.Add(tap);
+        return button;
+    }
+
+    private async Task DownloadGeneratedReportAsync(GeneratedReportFile file)
+    {
+        try
+        {
+            string savedLocation = await PlatformPdfExporter.SavePdfToDownloadsAsync(file.CacheFilePath, file.SuggestedFileName);
+            await DisplayAlertAsync("تم التنزيل بنجاح", $"تم حفظ الملف في مجلد التنزيلات:\n{savedLocation}", "حسناً");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تنزيل ملف التقرير للجوال: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر حفظ الملف مباشرة. يمكنك استخدام زر «مشاركة» لحفظه في جهازك.", "حسناً");
+        }
+    }
+
+    private async Task OpenSpecificPdfAsync(string filePath, string title)
+    {
+        if (!File.Exists(filePath))
+        {
+            await DisplayAlertAsync("تنبيه", "الملف غير متوفر، يرجى إعادة إنشاء التقرير.", "حسناً");
+            return;
+        }
+
+        try
+        {
+            await Launcher.Default.OpenAsync(new OpenFileRequest
+            {
+                Title = title,
+                File = new ReadOnlyFile(filePath)
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر فتح ملف التقرير: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "لم يُعثر على تطبيق لفتح ملفات PDF على هذا الجهاز.", "حسناً");
+        }
+    }
+
+    private async Task ShareSpecificPdfAsync(string filePath, string title)
+    {
+        if (!File.Exists(filePath))
+        {
+            await DisplayAlertAsync("تنبيه", "الملف غير متوفر، يرجى إعادة إنشاء التقرير.", "حسناً");
+            return;
+        }
+
+        try
+        {
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = title,
+                File = new ShareFile(filePath)
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر مشاركة ملف التقرير: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر فتح نافذة المشاركة على هذا الجهاز.", "حسناً");
+        }
+    }
+
+    private void ClearGeneratedAllDebtsFiles()
+    {
+        foreach (GeneratedReportFile file in _generatedAllDebtsFiles)
+        {
+            TryDeleteFileQuietly(file.CacheFilePath);
+        }
+
+        _generatedAllDebtsFiles.Clear();
+        AllDebtsFilesList.Children.Clear();
+        AllDebtsFilesContainer.IsVisible = false;
+        DeleteAllDebtsPdfFile();
+    }
+
+    /// <summary>
+    /// ينظّف أي ملفات تقارير مؤقتة بقيت في الذاكرة المؤقتة من جلسة سابقة عند إغلاق التطبيق فجأة.
+    /// </summary>
+    private static void CleanupOrphanReportCacheFiles()
+    {
+        try
+        {
+            string[] patterns = ["تقرير_الديون_الشامل_*.pdf", "كشف_الأرصدة_الجزء_*.pdf", "*_عليهم_ديون_*.pdf", "*_لهم_فلوس_*.pdf"];
+            foreach (string pattern in patterns)
+            {
+                foreach (string path in Directory.GetFiles(FileSystem.CacheDirectory, pattern))
+                {
+                    TryDeleteFileQuietly(path);
+                }
+            }
+        }
+        catch (IOException ex)
+        {
+            Debug.WriteLine($"تعذّر تنظيف ملفات التقارير المؤقتة: {ex.Message}");
+        }
+    }
+
+    private static void TryDeleteFileQuietly(string filePath)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+            {
+                File.Delete(filePath);
+            }
+        }
+        catch (IOException ex)
+        {
+            Debug.WriteLine($"تعذّر حذف الملف المؤقت {filePath}: {ex.Message}");
+        }
+    }
+
+    private async Task<AllDebtsReportData> BuildAllDebtsReportDataAsync()
+    {
+        Store? store = await Task.Run(() => _storeService.GetStoreAsync());
+        List<Customer> debtors = await Task.Run(() => _customerService.GetAllDebtorsForReportAsync());
+        List<Customer> creditors = await Task.Run(() => _customerService.GetAllCreditorsForReportAsync());
+        byte[]? logoBytes = await TryLoadPackageAssetBytesAsync("app_logo_pdf.png");
+
+        return new AllDebtsReportData
+        {
+            StoreName = string.IsNullOrWhiteSpace(store?.StoreName) ? "أمان الديون" : store.StoreName,
+            StorePhone = store?.StorePhone ?? string.Empty,
+            GeneratedAt = DateTime.Now,
+            Debtors = debtors,
+            TotalDebt = debtors.Sum(c => c.Balance),
+            Creditors = creditors,
+            TotalCredit = creditors.Sum(c => Math.Abs(c.Balance)),
+            LogoBytes = logoBytes
+        };
+    }
+
+    private void SetAllDebtsLoadingVisible(bool isVisible, string? statusMessage = null)
+    {
+        AllDebtsReportRow.Opacity = isVisible ? BusyOpacity : 1;
+        AllDebtsLoadingIndicator.IsRunning = isVisible;
+        AllDebtsLoadingOverlay.IsVisible = isVisible;
+        if (!string.IsNullOrWhiteSpace(statusMessage))
+        {
+            AllDebtsLoadingStatusLabel.Text = statusMessage;
+        }
+    }
+
+    private void UpdateAllDebtsLoadingStatus(string statusMessage)
+    {
+        MainThread.BeginInvokeOnMainThread(() => AllDebtsLoadingStatusLabel.Text = statusMessage);
     }
 
     private async void OnAllDebtsPdfShareRequested(object? sender, EventArgs e)
@@ -707,6 +1082,21 @@ public partial class SettingsPage : ContentPage
         finally
         {
             _lastAllDebtsPdfPath = null;
+        }
+    }
+
+    /// <summary>
+    /// يفتح صفحة سياسة الخصوصية وشروط الاستخدام الرسمية في المتصفح.
+    /// </summary>
+    private async void OnPrivacyPolicyTapped(object? sender, TappedEventArgs e)
+    {
+        try
+        {
+            await Launcher.Default.OpenAsync("https://debtaman.com/privacy.html");
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("سياسة الخصوصية", "يمكنك الاطلاع على سياسة الخصوصية عبر الموقع: https://debtaman.com/privacy.html", "حسناً");
         }
     }
 

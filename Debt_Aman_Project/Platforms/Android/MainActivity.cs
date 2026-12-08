@@ -1,9 +1,11 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.View;
+using Debt_Aman_Project.Helpers;
 
 namespace Debt_Aman_Project
 {
@@ -39,6 +41,15 @@ namespace Debt_Aman_Project
                     controller.AppearanceLightStatusBars = true;
                 }
             }
+        }
+
+        /// <summary>
+        /// يمرّر نتيجة اختيار المجلد من نظام أندرويد (ACTION_OPEN_DOCUMENT_TREE) إلى أداة حفظ ملفات PDF.
+        /// </summary>
+        protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+        {
+            base.OnActivityResult(requestCode, resultCode, data);
+            PlatformPdfExporter.HandleAndroidFolderPickerResult(requestCode, resultCode, data);
         }
     }
 }

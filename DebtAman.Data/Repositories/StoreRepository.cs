@@ -13,17 +13,17 @@ public class StoreRepository
     // أداة فتح الاتصالات بقاعدة البيانات المحقونة عبر الـ Constructor.
     private readonly SqliteConnectionFactory _connectionFactory;
 
-    // استعلام جلب بيانات المتجر المسجل.
+    // استعلام جلب بيانات المتجر المسجل مع توثيق الموافقة على سياسة الخصوصية.
     private const string SelectStoreSql = """
-        SELECT "id", "StoreName", "StorePhone", "PasswordHash", "IsActive"
+        SELECT "id", "StoreName", "StorePhone", "PasswordHash", "IsActive", "PrivacyPolicyAccepted", "PrivacyPolicyAcceptedAt"
         FROM "Stores"
         LIMIT 1;
         """;
 
-    // استعلام إضافة بيانات المتجر لأول مرة.
+    // استعلام إضافة بيانات المتجر لأول مرة مع حفظ تاريخ الموافقة على سياسة الخصوصية.
     private const string InsertStoreSql = """
-        INSERT INTO "Stores" ("id", "StoreName", "StorePhone", "PasswordHash", "IsActive")
-        VALUES (@id, @storeName, @storePhone, @passwordHash, @isActive);
+        INSERT INTO "Stores" ("id", "StoreName", "StorePhone", "PasswordHash", "IsActive", "PrivacyPolicyAccepted", "PrivacyPolicyAcceptedAt")
+        VALUES (@id, @storeName, @storePhone, @passwordHash, @isActive, @privacyAccepted, @privacyAcceptedAt);
         """;
 
     // استعلام تعديل اسم المتجر وهاتفه وحالته.
@@ -81,6 +81,8 @@ public class StoreRepository
         command.Parameters.AddWithValue("@storePhone", store.StorePhone);
         command.Parameters.AddWithValue("@passwordHash", store.PasswordHash);
         command.Parameters.AddWithValue("@isActive", store.IsActive ? 1 : 0);
+        command.Parameters.AddWithValue("@privacyAccepted", store.PrivacyPolicyAccepted ? 1 : 0);
+        command.Parameters.AddWithValue("@privacyAcceptedAt", (object?)store.PrivacyPolicyAcceptedAt ?? DBNull.Value);
 
         await command.ExecuteNonQueryAsync();
     }
@@ -158,7 +160,9 @@ public class StoreRepository
             StoreName = reader.GetString(1),
             StorePhone = reader.GetString(2),
             PasswordHash = reader.GetString(3),
-            IsActive = reader.GetBoolean(4)
+            IsActive = reader.GetBoolean(4),
+            PrivacyPolicyAccepted = !reader.IsDBNull(5) && reader.GetBoolean(5),
+            PrivacyPolicyAcceptedAt = reader.IsDBNull(6) ? null : reader.GetString(6)
         };
     }
 }

@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سياسة الخصوصية وحماية البيانات | تطبيق أمان الديون (Debt Aman)</title>
+  <meta name="description" content="سياسة الخصوصية لتطبيق أمان الديون لإدارة الديون والحسابات التجارية؛ نلتزم بحماية بياناتك المحاسبية وسرية سجلات عملائك وفق أعلى معايير الأمان والتشفير." />
+  <meta name="keywords" content="سياسة الخصوصية, تطبيق أمان الديون, Debt Aman, أمان البيانات, خصوصية الحسابات, حماية بيانات المتاجر, إدارة الديون" />
+  <meta name="author" content="تطبيق أمان الديون (Debt Aman)" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://debtaman.com/privacy.html" />
+  <meta name="theme-color" content="#001D37" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://debtaman.com/privacy.html" />
+  <meta property="og:title" content="سياسة الخصوصية وحماية البيانات | تطبيق أمان الديون" />
+  <meta property="og:description" content="تعرف على كيفية جمع واستخدام وحماية بياناتك المالية وحسابات متجرك في تطبيق أمان الديون." />
+  <meta property="og:image" content="https://debtaman.com/assets/app_logo.png?v=2" />
+
+  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=2" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --navy: #001D37;
+      --navy-light: #0F2B46;
+      --teal: #016875;
+      --teal-soft: #E6F4F5;
+      --teal-border: #BFE3E7;
+      --green: #16A34A;
+      --text: #334155;
+      --muted: #64748B;
+      --border: #E2E8F0;
+      --bg: #F8FAFC;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+      background: #FFFFFF;
+      color: var(--navy);
+      line-height: 1.85;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Header */
+    header {
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--navy);
+    }
+
+    .brand img {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      object-fit: contain;
+      box-shadow: 0 2px 8px rgba(0, 29, 55, 0.1);
+    }
+
+    .brand-name {
+      font-size: 21px;
+      font-weight: 900;
+      letter-spacing: -0.3px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-outline {
+      color: var(--navy);
+      text-decoration: none;
+      background: #F1F5F9;
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      transition: 0.2s;
+    }
+
+    .btn-outline:hover {
+      background: var(--teal-soft);
+      color: var(--teal);
+      border-color: var(--teal-border);
+    }
+
+    .btn-primary {
+      color: #FFFFFF;
+      text-decoration: none;
+      background: var(--teal);
+      padding: 8px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      transition: 0.2s;
+    }
+
+    .btn-primary:hover {
+      background: #01545F;
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(180deg, #F4F9FA 0%, #FFFFFF 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 56px 20px 44px;
+      text-align: center;
+    }
+
+    .hero-inner {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--teal);
+      background: var(--teal-soft);
+      border: 1px solid var(--teal-border);
+      padding: 5px 16px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+
+    .hero h1 {
+      font-size: clamp(26px, 4.5vw, 40px);
+      font-weight: 900;
+      color: var(--navy);
+      line-height: 1.3;
+      margin-bottom: 14px;
+    }
+
+    .hero p {
+      font-size: 16px;
+      color: var(--text);
+      max-width: 640px;
+      margin: 0 auto;
+    }
+
+    .updated {
+      margin-top: 16px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    /* Main Content */
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 44px 20px 64px;
+    }
+
+    .sections {
+      display: flex;
+      flex-direction: column;
+      gap: 36px;
+    }
+
+    /* Intro Highlight Card */
+    .intro-card {
+      background: var(--teal-soft);
+      border: 1px solid var(--teal-border);
+      border-radius: 18px;
+      padding: 26px 24px;
+    }
+
+    .intro-card h2 {
+      font-size: 19px;
+      font-weight: 900;
+      color: var(--navy);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .intro-card p {
+      font-size: 15px;
+      color: var(--text);
+    }
+
+    /* Numbered Policy Sections */
+    .policy-section h3 {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--navy);
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .num-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: var(--teal-soft);
+      color: var(--teal);
+      font-size: 14px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .policy-section p {
+      font-size: 14.8px;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .policy-section ul {
+      padding-right: 22px;
+      margin-top: 8px;
+    }
+
+    .policy-section li {
+      font-size: 14.8px;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    /* Contact DPO Box */
+    .contact-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+    }
+
+    .contact-card h3 {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .contact-card p {
+      font-size: 14.5px;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+
+    .contact-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .contact-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      color: var(--navy);
+      transition: 0.2s;
+    }
+
+    .contact-btn:hover {
+      border-color: var(--teal);
+      color: var(--teal);
+    }
+
+    .contact-btn.whatsapp {
+      color: var(--green);
+      border-color: #BBF7D0;
+      background: #F0FDF4;
+    }
+
+    .contact-btn.whatsapp:hover {
+      background: #DCFCE7;
+    }
+
+    .contact-btn.site {
+      background: var(--navy);
+      color: #FFFFFF;
+      border-color: var(--navy);
+    }
+
+    .contact-btn.site:hover {
+      background: var(--teal);
+      border-color: var(--teal);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: #FFFFFF;
+      padding: 28px 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    footer a {
+      color: var(--teal);
+      text-decoration: none;
+      font-weight: 700;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 600px) {
+      .hero { padding: 40px 16px 32px; }
+      main { padding: 32px 16px 48px; }
+      .intro-card, .contact-card { padding: 20px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/app_logo.png?v=2" alt="شعار تطبيق أمان الديون" />
+        <span class="brand-name">أمان الديون</span>
+      </a>
+      <div class="header-actions">
+        <a class="btn-outline" href="index.html">الرئيسية</a>
+        <a class="btn-primary" href="https://wa.me/967736664065" target="_blank" rel="noopener">تواصل معنا</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Page Header -->
+  <section class="hero">
+    <div class="hero-inner">
+      <span class="pill">حماية البيانات وأمن المعاملات</span>
+      <h1>سياسة الخصوصية وسرية المعلومات</h1>
+      <p>
+        في «تطبيق أمان الديون»، نضع حماية بيانات متجرك وحسابات عملائك وسجلاتك المالية في مقدمة أولوياتنا وفق أحدث معايير الأمان.
+      </p>
+      <div class="updated">آخر تحديث: ديسمبر 2026 — حزمة التطبيق: com.debtaman.app</div>
+    </div>
+  </section>
+
+  <!-- Content Section -->
+  <main>
+    <div class="sections">
+
+      <!-- Intro Card -->
+      <div class="intro-card">
+        <h2>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#016875" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+          <span>التزامنا الصارم بحماية خصوصيتك</span>
+        </h2>
+        <p>
+          توضح هذه السياسة كيفية تعامل تطبيق <strong>«أمان الديون» (Debt Aman)</strong> مع بيانات التجار وأصحاب البقالات والمتاجر في الجمهورية اليمنية وكافة الدول العربية. يرتكز تصميم تطبيقنا على مبدأ <strong>«الخصوصية أولاً» (Privacy-First)</strong> بحيث تكون جميع حساباتك ومعاملاتك محفوظة محلياً داخل جهازك ومحمية برمز سري مشفّر، مع خيار النسخ الاحتياطي السحابي الآمن دون أي اطلاع من أي طرف خارجي.
+        </p>
+      </div>
+
+      <!-- 1. Data Collection -->
+      <section class="policy-section">
+        <h3>
+          <span class="num-badge">1</span>
+          <span>البيانات التي يقوم التطبيق بجمعها ومعالجتها</span>
+        </h3>
+        <p><strong>أ- بيانات الحساب والتحقق:</strong> رقم هاتف صاحب المتجر (يُستخدم كمعرّف آمن لحساب المتجر)، اسم المتجر أو النشاط التجاري، الرمز السري (يُخزّن مشفّراً بصيغة SHA-256 ولا يُحفظ كنص مكشوف أبداً)، بالإضافة إلى تاريخ ووقت موافقتك على هذه السياسة.</p>
+        <p><strong>ب- السجلات المالية والديون:</strong> أسماء وأرقام هواتف العملاء، مبالغ الديون، تفاصيل الفواتير، سندات القبض والسداد، سقف الدين، والملاحظات؛ وهي بيانات تُدخل بواسطة صاحب المتجر نفسه وتُحفظ محلياً على جهازك وتُشمل ضمن النسخة الاحتياطية الخاصة بك فقط.</p>
+        <p><strong>ج- بيانات الجهاز والأمان:</strong> معرّف الجهاز (Device ID) ونوع نظام التشغيل، ويُستخدم حصراً لحماية حسابك من الفتح غير المصرح به على جهاز آخر، والتحقق من حالة الاشتراك، وضمان استقرار التطبيق.</p>
+      </section>
+
+      <!-- 2. Offline & Local Storage -->
+      <section class="policy-section">
+        <h3>
+          <span class="num-badge">2</span>
+          <span>مبدأ التخزين المحلي والتشغيل بدون إنترنت (Offline Storage)</span>
+        </h3>
+        <p>
+          يتميز تطبيق <strong>أمان الديون</strong> بالعمل بكفاءة تامة بدون اتصال بالإنترنت؛ حيث تُسجّل كافة الحركات المالية داخل قاعدة بيانات SQLite محلية على الذاكرة الآمنة لجهازك مباشرة. وعند توفر الإنترنت، يوفر التطبيق ميزة النسخ الاحتياطي السحابي الآمن لحفظ نسخة مضغوطة من قاعدة بياناتك لحمايتها من الفقدان ومساعدتك على استعادتها بسهولة عند تلف أو تغيير هاتفك.
+        </p>
+      </section>
+
+      <!-- 3. Local Security & Encryption -->
+      <section class="policy-section">
+        <h3>
+          <span class="num-badge">3</span>
+          <span>حماية الدخول وتشفير الرمز السري (Local Security)</span>
+        </h3>
+        <p>
+          يحمي تطبيق <strong>أمان الديون</strong> سجلات متجرك عبر رمز سري خاص بك يتم تشفيره محلياً باستخدام خوارزمية <strong>SHA-256</strong> غير القابلة للعكس، مع ربط حساب المتجر بمعرّف جهازك لمنع الدخول غير المصرح به. لا يمكن لأي شخص الاطلاع على حسابات متجرك دون إدخال رمزك السري الخاص، ولا يتم تخزين رمزك السري بصيغة مقروءة في أي مكان.
+        </p>
+      </section>
+
+      <!-- 4. Third-Party Sharing -->
+      <section class="policy-section">
+        <h3>
+          <span class="num-badge">4</span>
+          <span>عدم بيع أو مشاركة البيانات مع أي طرف ثالث</span>
+        </h3>
+        <p>
+          نحن لا نقوم على الإطلاق ببيع أو تأجير أو مشاركة أي من سجلاتك المالية، أو أرقام هواتف عملائك، أو تفاصيل فواتيرك مع أي جهات تسويقية أو إعلانية أو أي طرف ثالث. بياناتك المحاسبية ملكية حصرية وخاصة بك وحدك.
+        </p>
+        <p>
+          في حال مشاركتك لسند قبض أو تذكير أو كشف حساب PDF عبر تطبيق <strong>واتساب (WhatsApp)</strong> أو الرسائل النصية (<strong>SMS</strong>)، تتم المشاركة محلياً من جهازك وبناءً على طلبك وإرادتك المباشرة لعميلك المحدد دون أي تدخل وسيط من جانبنا.
+        </p>
+      </section>
+
+      <!-- 5. User Rights & Account Deletion -->
+      <section class="policy-section">
+        <h3>
+          <span class="num-badge">5</span>
+          <span>حقوق المستخدم وحذف الحساب والبيانات</span>
+        </h3>
+        <p>يحق لأي مستخدم في أي وقت:</p>
+        <ul>
+          <li>تعديل أو تصحيح أي بيانات خاصة بمتجره أو عملائه من داخل التطبيق.</li>
+          <li>أخذ نسخة احتياطية محلية وتصدير كشوفات الحسابات وتقارير الأرصدة الشاملة بصيغة <strong>PDF</strong> لمشاركتها والاحتفاظ بها.</li>
+          <li><strong>حذف الحساب وجميع البيانات المحلية</strong> مباشرة من داخل التطبيق عبر خيار <strong>«حذف الحساب»</strong> في صفحة الإعدادات.</li>
+          <li>طلب حذف النسخ الاحتياطية السحابية المرتبطة برقم متجرك نهائياً عبر التواصل المباشر مع فريق الدعم الفني وسيتم تنفيذ طلبك فوراً.</li>
+        </ul>
+      </section>
+
+      <!-- 6. Terms & Recorded Consent -->
+      <section class="policy-section">
+        <h3>
+          <span class="num-badge">6</span>
+          <span>شروط الاستخدام وتوثيق الموافقة</span>
+        </h3>
+        <ul>
+          <li><strong>الإقرار بالموافقة عند التسجيل والاستخدام:</strong> في حال تسجيلك في تطبيق «أمان الديون» أو استخدامك له — إلى جانب تفعيلك لخيار الموافقة في شاشة التسجيل — فإنك تقرّ وتوافق صراحةً على جميع بنود سياسة الخصوصية وشروط الاستخدام هذه، ويتم حفظ وتوثيق حالة وتاريخ موافقتك داخل سجل متجرك في قاعدة البيانات.</li>
+          <li>أنت مسؤول عن الحفاظ على سرية الرمز السري الخاص بمتجرك وأخذ نسخ احتياطية دورية لحماية سجلاتك.</li>
+          <li>تطبيق «أمان الديون» أداة محاسبية مساعدة لإدارة ديون المتاجر وتنظيم الحسابات، ولا يقدم خدمات مصرفية أو قروضاً مالية.</li>
+        </ul>
+      </section>
+
+      <!-- Contact Card -->
+      <div class="contact-card">
+        <h3>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+          </svg>
+          <span>التواصل مع مسؤول الخصوصية والدعم الفني</span>
+        </h3>
+        <p>
+          إذا كانت لديك أي استفسارات أو ملاحظات حول سياسة الخصوصية أو لطلب حذف البيانات السحابية المرتبطة بحسابك في تطبيق أمان الديون، يرجى التواصل معنا عبر:
+        </p>
+        <div class="contact-links">
+          <a class="contact-btn" href="tel:+967736664065" dir="ltr">+967 736664065</a>
+          <a class="contact-btn whatsapp" href="https://wa.me/967736664065" target="_blank" rel="noopener">واتساب الدعم المباشر</a>
+          <a class="contact-btn site" href="https://debtaman.com/">الموقع الرسمي: debtaman.com</a>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div>جميع الحقوق محفوظة &copy; 2026 تطبيق <strong>أمان الديون (Debt Aman)</strong> — <a href="index.html">العودة للرئيسية</a></div>
+  </footer>
+
+</body>
+</html>

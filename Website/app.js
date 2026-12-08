@@ -335,33 +335,62 @@ function renderReviewsCarousel() {
     startReviewsAutoSlide();
 }
 
+// تنظيف وتنسيق النصوص القادمة من Google Sheets (إزالة المسافات الزائدة مع الحفاظ على فواصل الأسطر)
+function normalizeSheetText(value) {
+    return String(value || "")
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+/g, " ").trim())
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
 function createReviewSlideCard(item) {
     const card = document.createElement("article");
     card.className = "review-slide-card";
 
     const starsCount = Math.max(1, Math.min(5, Number(item.rating) || 5));
     const stars = "★".repeat(starsCount) + "☆".repeat(5 - starsCount);
-    const initial = (item.name || "ت").trim().charAt(0);
+    const cleanName = normalizeSheetText(item.name) || "تاجر";
+    const cleanStore = normalizeSheetText(item.store) || "مستخدم أمان الديون";
+    const cleanComment = normalizeSheetText(item.comment);
+    const initial = cleanName.charAt(0) || "ت";
+    const isLongComment = cleanComment.length > 155 || cleanComment.split("\n").length > 4;
 
     card.innerHTML = `
-        <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-3 min-w-0">
             <div class="text-amber-500 text-base tracking-wider" aria-label="تقييم ${starsCount} من 5"></div>
-            <p class="review-text text-sm text-light-on-surface leading-relaxed"></p>
+            <p class="review-text text-sm text-light-on-surface"></p>
+            <button type="button" class="review-more-btn hidden self-start text-xs font-bold text-brand-teal hover:underline">اقرأ المزيد</button>
         </div>
-        <div class="flex items-center gap-3 pt-3 border-t border-light-surface-container">
+        <div class="flex items-center gap-3 pt-3 border-t border-light-surface-container min-w-0">
             <div class="review-avatar w-10 h-10 rounded-full bg-light-primary text-white font-extrabold text-sm flex items-center justify-center shrink-0"></div>
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
                 <strong class="review-name block text-sm font-extrabold text-light-primary truncate"></strong>
                 <span class="review-store block text-xs text-light-on-surface-variant truncate"></span>
             </div>
         </div>
     `;
 
+    const textEl = card.querySelector(".review-text");
+    const moreBtn = card.querySelector(".review-more-btn");
+
     card.querySelector("[aria-label]").textContent = stars;
-    card.querySelector(".review-text").textContent = `«${item.comment || ""}»`;
+    textEl.textContent = cleanComment ? `«${cleanComment}»` : "";
     card.querySelector(".review-avatar").textContent = initial;
-    card.querySelector(".review-name").textContent = item.name || "تاجر";
-    card.querySelector(".review-store").textContent = item.store || "مستخدم أمان الديون";
+    card.querySelector(".review-name").textContent = cleanName;
+    card.querySelector(".review-store").textContent = cleanStore;
+
+    if (isLongComment) {
+        textEl.classList.add("is-clamped");
+        moreBtn.classList.remove("hidden");
+        moreBtn.addEventListener("click", () => {
+            const expanded = !textEl.classList.contains("is-clamped");
+            textEl.classList.toggle("is-clamped", expanded);
+            moreBtn.textContent = expanded ? "اقرأ المزيد" : "عرض أقل";
+        });
+    }
 
     return card;
 }
@@ -482,14 +511,16 @@ function renderFaqs() {
                 <span class="material-symbols-outlined faq-chevron text-light-primary shrink-0" aria-hidden="true">expand_more</span>
             </button>
             <div class="faq-content">
-                <div class="faq-inner px-5 pb-5">
-                    <p class="faq-answer text-sm text-light-on-surface-variant leading-relaxed"></p>
+                <div class="faq-inner">
+                    <div class="faq-answer-wrap">
+                        <p class="faq-answer text-sm text-light-on-surface-variant"></p>
+                    </div>
                 </div>
             </div>
         `;
 
-        wrapper.querySelector(".faq-question").textContent = item.question || "";
-        wrapper.querySelector(".faq-answer").textContent = item.answer || "";
+        wrapper.querySelector(".faq-question").textContent = normalizeSheetText(item.question);
+        wrapper.querySelector(".faq-answer").textContent = normalizeSheetText(item.answer);
 
         wrapper.querySelector(".faq-trigger").addEventListener("click", () => {
             const isOpen = wrapper.getAttribute("data-open") === "true";

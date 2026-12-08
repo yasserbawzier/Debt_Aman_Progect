@@ -146,7 +146,7 @@ public partial class RegisterPage : ContentPage
     /// </summary>
     private async Task SubmitRegistrationAsync()
     {
-        // نمنع الإرسال المتكرر أثناء تنفيذ العملية.
+            // نمنع الإرسال المتكرر أثناء تنفيذ العملية.
         if (_isSubmitting)
         {
             return;
@@ -156,12 +156,13 @@ public partial class RegisterPage : ContentPage
         RegisterButton.Opacity = BusyButtonOpacity;
         try
         {
-            // نطلب من خدمة المزامنة التحقق من الرقم في الشيت وحفظ المتجر واشتراكه التجريبي محليًا.
+            // نطلب من خدمة المزامنة التحقق من الرقم والموافقة على سياسة الخصوصية وحفظ المتجر واشتراكه محليًا.
             await _cloudSyncService.RegisterStoreWithSyncAsync(
                 StoreNameEntry.Text ?? string.Empty,
                 StorePhoneEntry.Text ?? string.Empty,
                 PasswordEntry.Text ?? string.Empty,
-                DeviceIdHelper.GetOrCreateDeviceId());
+                DeviceIdHelper.GetOrCreateDeviceId(),
+                PrivacyCheckBox.IsChecked);
 
             // نوجّه المستخدم مباشرة إلى الشاشة الرئيسية (العملاء).
             await Shell.Current.GoToAsync("//ClientsPage");
@@ -180,6 +181,21 @@ public partial class RegisterPage : ContentPage
         {
             RegisterButton.Opacity = 1;
             _isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// يفتح صفحة سياسة الخصوصية وشروط الاستخدام الرسمية في المتصفح ليقرأها صاحب المتجر قبل الموافقة.
+    /// </summary>
+    private async void OnOpenPrivacyPolicyTapped(object? sender, TappedEventArgs e)
+    {
+        try
+        {
+            await Launcher.Default.OpenAsync("https://debtaman.com/privacy.html");
+        }
+        catch (Exception)
+        {
+            await DisplayAlertAsync("سياسة الخصوصية", "يمكنك الاطلاع على سياسة الخصوصية عبر الموقع: https://debtaman.com/privacy.html", "حسناً");
         }
     }
 

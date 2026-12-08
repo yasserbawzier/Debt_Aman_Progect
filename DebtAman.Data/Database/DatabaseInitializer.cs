@@ -18,7 +18,9 @@ public class DatabaseInitializer
           "StoreName" TEXT NOT NULL,
           "StorePhone" TEXT NOT NULL UNIQUE,
           "PasswordHash" TEXT NOT NULL,
-          "IsActive" BOOLEAN NOT NULL DEFAULT 1
+          "IsActive" BOOLEAN NOT NULL DEFAULT 1,
+          "PrivacyPolicyAccepted" BOOLEAN NOT NULL DEFAULT 0,
+          "PrivacyPolicyAcceptedAt" TEXT NULL
         );
 
         CREATE TABLE IF NOT EXISTS "Subscriptions" (
@@ -145,7 +147,44 @@ public class DatabaseInitializer
         // ننفّذ إنشاء الجداول والفهارس بشكل غير متزامن.
         await command.ExecuteNonQueryAsync();
 
+        // نضيف عمودي توثيق سياسة الخصوصية تلقائيًا لقواعد البيانات القديمة دون فقدان أي بيانات.
+        await EnsureStorePrivacyColumnsAsync(connection, transaction);
+
         // نعتمد المعاملة لحفظ البنية في ملف قاعدة البيانات.
         await transaction.CommitAsync();
+    }
+
+    /// <summary>
+    /// يتحقق من وجود عمودي الموافقة على سياسة الخصوصية في جدول Stores ويضيفهما بأمان لقواعد البيانات القديمة.
+    /// </summary>
+    private static async Task EnsureStorePrivacyColumnsAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var pragmaCmd = connection.CreateCommand())
+        {
+            pragmaCmd.Transaction = transaction;
+            pragmaCmd.CommandText = "PRAGMA table_info(\"Stores\");";
+            await using var reader = await pragmaCmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                existingColumns.Add(reader.GetString(1));
+            }
+        }
+
+        if (!existingColumns.Contains("PrivacyPolicyAccepted"))
+        {
+            await using var alterCmd = connection.CreateCommand();
+            alterCmd.Transaction = transaction;
+            alterCmd.CommandText = "ALTER TABLE \"Stores\" ADD COLUMN \"PrivacyPolicyAccepted\" BOOLEAN NOT NULL DEFAULT 0;";
+            await alterCmd.ExecuteNonQueryAsync();
+        }
+
+        if (!existingColumns.Contains("PrivacyPolicyAcceptedAt"))
+        {
+            await using var alterCmd = connection.CreateCommand();
+            alterCmd.Transaction = transaction;
+            alterCmd.CommandText = "ALTER TABLE \"Stores\" ADD COLUMN \"PrivacyPolicyAcceptedAt\" TEXT NULL;";
+            await alterCmd.ExecuteNonQueryAsync();
+        }
     }
 }

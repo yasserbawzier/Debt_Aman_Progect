@@ -29,4 +29,14 @@ public class Store
     /// حالة تفعيل حساب المتجر.
     /// </summary>
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// يوثّق موافقة صاحب المتجر على سياسة الخصوصية وشروط الاستخدام عند إنشاء الحساب.
+    /// </summary>
+    public bool PrivacyPolicyAccepted { get; set; }
+
+    /// <summary>
+    /// تاريخ ووقت موافقة صاحب المتجر على سياسة الخصوصية بصيغة ISO8601.
+    /// </summary>
+    public string? PrivacyPolicyAcceptedAt { get; set; }
 }

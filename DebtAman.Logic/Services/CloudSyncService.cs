@@ -74,10 +74,11 @@ public class CloudSyncService
         string storeName,
         string storePhone,
         string password,
-        string deviceId)
+        string deviceId,
+        bool privacyPolicyAccepted = true)
     {
-        // 1. نجهّز كائن المتجر الجديد بعد التحقق من المدخلات وتشفير كلمة المرور.
-        Store newStore = await _storeService.PrepareNewStoreAsync(storeName, storePhone, password);
+        // 1. نجهّز كائن المتجر الجديد بعد التحقق من المدخلات والموافقة على سياسة الخصوصية وتشفير كلمة المرور.
+        Store newStore = await _storeService.PrepareNewStoreAsync(storeName, storePhone, password, privacyPolicyAccepted);
 
         // 2. نرسل طلب التسجيل أونلاين إلى Google Sheets للتحقق من عدم تكرار رقم المتجر.
         ScriptSubscriptionResponse? serverResponse = await TrySendSubscriptionRequestAsync(

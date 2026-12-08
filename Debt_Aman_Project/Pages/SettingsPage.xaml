@@ -311,6 +311,51 @@
                                 </VerticalStackLayout>
                                 <Path x:Name="AllDebtsChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
                             </Grid>
+
+                            <!-- قائمة ملفات كشف الأرصدة المُنشأة (جدول مدمج بدون فواصل وتُحذف تلقائيًا عند المغادرة أو الخروج) -->
+                            <VerticalStackLayout x:Name="AllDebtsFilesContainer"
+                                                 IsVisible="False"
+                                                 BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                 Padding="12,8,12,12"
+                                                 Spacing="6">
+                                <Label x:Name="AllDebtsFilesSummaryLabel"
+                                       Text="ملفات كشف الأرصدة الجاهزة (اضغط على الملف لعرضه)"
+                                       FontFamily="CairoBold"
+                                       FontSize="11.5"
+                                       TextColor="{StaticResource LightOnSurfaceVariant}"
+                                       Margin="2,0" />
+                                <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                                        Stroke="{StaticResource LightOutlineVariant}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 12">
+                                    <VerticalStackLayout x:Name="AllDebtsFilesList" Spacing="0" />
+                                </Border>
+
+                                <!-- زر تنزيل جميع الملفات دفعة واحدة إلى المجلد الذي يختاره المستخدم -->
+                                <Border x:Name="DownloadAllReportsButton"
+                                        BackgroundColor="{StaticResource BrandTeal}"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 11"
+                                        HeightRequest="40"
+                                        Margin="0,4,0,0">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnDownloadAllReportsTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="7" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="DownloadAllReportsIconPath"
+                                              WidthRequest="17"
+                                              HeightRequest="17"
+                                              Fill="White"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label Text="تنزيل جميع الملفات (اختيار المجلد)"
+                                               FontFamily="CairoBold"
+                                               FontSize="12.5"
+                                               TextColor="White"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </VerticalStackLayout>
                         </VerticalStackLayout>
                     </Border>
                 </VerticalStackLayout>
@@ -508,6 +553,20 @@
                                 <Label Grid.Column="1" Text="تواصل مع الدعم الفني" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" VerticalOptions="Center" />
                                 <Path x:Name="SupportChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
                             </Grid>
+
+                            <BoxView HeightRequest="1" Color="{StaticResource LightOutlineVariant}" />
+
+                            <!-- سياسة الخصوصية وشروط الاستخدام -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="14,12">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnPrivacyPolicyTapped" />
+                                </Grid.GestureRecognizers>
+                                <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" StrokeShape="RoundRectangle 12" StrokeThickness="0" BackgroundColor="{StaticResource SuccessGreenContainer}" Padding="9">
+                                    <Path x:Name="PrivacyIconPath" WidthRequest="20" HeightRequest="20" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+                                <Label Grid.Column="1" Text="سياسة الخصوصية" FontFamily="CairoBold" FontSize="14" TextColor="{StaticResource LightOnSurface}" VerticalOptions="Center" />
+                                <Path x:Name="PrivacyChevronIconPath" Grid.Column="2" WidthRequest="14" HeightRequest="14" Fill="{StaticResource LightOnSurfaceVariant}" Aspect="Uniform" VerticalOptions="Center" />
+                            </Grid>
                         </VerticalStackLayout>
                     </Border>
                 </VerticalStackLayout>
@@ -586,6 +645,64 @@
                                            ShareRequested="OnAllDebtsPdfShareRequested"
                                            ViewPdfRequested="OnAllDebtsPdfViewRequested"
                                            Dismissed="OnAllDebtsPdfOverlayDismissed" />
+
+        <!-- 6. نافذة انتظار تجهيز تقرير أرصدة العملاء PDF -->
+        <Grid x:Name="AllDebtsLoadingOverlay"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              IsVisible="False"
+              BackgroundColor="#80001D37"
+              Padding="24">
+            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 20"
+                    Padding="24,22"
+                    HorizontalOptions="Center"
+                    VerticalOptions="Center"
+                    MaximumWidthRequest="340">
+                <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
+                    <ActivityIndicator x:Name="AllDebtsLoadingIndicator"
+                                       IsRunning="False"
+                                       Color="{StaticResource BrandTeal}"
+                                       WidthRequest="38"
+                                       HeightRequest="38"
+                                       HorizontalOptions="Center" />
+                    <Label Text="جاري إنشاء ملفات كشف الأرصدة"
+                           FontFamily="CairoBold"
+                           FontSize="16"
+                           TextColor="{StaticResource BrandNavy}"
+                           HorizontalTextAlignment="Center" />
+                    <Label x:Name="AllDebtsLoadingStatusLabel"
+                           Text="يرجى الانتظار قليلاً، جاري جلب بيانات العملاء وتجهيز الصفحات..."
+                           FontFamily="CairoRegular"
+                           FontSize="12.5"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalTextAlignment="Center"
+                           LineHeight="1.4" />
+                    <!-- زر إلغاء فوري لإيقاف إنشاء الملفات في أي لحظة -->
+                    <Border x:Name="CancelAllDebtsExportButton"
+                            BackgroundColor="{StaticResource ErrorRedContainer}"
+                            Stroke="{StaticResource ErrorRed}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 10"
+                            HeightRequest="38"
+                            WidthRequest="140"
+                            Margin="0,4,0,0"
+                            HorizontalOptions="Center">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnCancelAllDebtsExportTapped" />
+                        </Border.GestureRecognizers>
+                        <Label Text="إلغاء"
+                               FontFamily="CairoBold"
+                               FontSize="13"
+                               TextColor="{StaticResource ErrorRed}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
 
     </Grid>
 </ContentPage>

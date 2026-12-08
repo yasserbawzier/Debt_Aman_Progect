@@ -21,6 +21,9 @@ public class StoreService
     // مرجع مصنع اتصالات SQLite لأخذ النسخ الاحتياطية بأمان.
     private readonly SqliteConnectionFactory _connectionFactory;
 
+    // مرجع مُهيّئ قاعدة البيانات لتطبيق أي ترقيات أعمدة أو فهارس على النسخ الاحتياطية المستوردة القديمة.
+    private readonly DatabaseInitializer _databaseInitializer;
+
     // أقل طول مسموح به للرمز السري لحماية التطبيق.
     private const int MinPasswordLength = 4;
 
@@ -28,15 +31,21 @@ public class StoreService
     private const int MinPhoneLength = 9;
 
     /// <summary>
-    /// يهيئ خدمة المتجر باستقبال مستودع المتجر ومصنع اتصالات قاعدة البيانات.
+    /// يهيئ خدمة المتجر باستقبال مستودع المتجر ومصنع اتصالات ومُهيّئ قاعدة البيانات.
     /// </summary>
-    public StoreService(StoreRepository storeRepository, SqliteConnectionFactory connectionFactory)
+    public StoreService(
+        StoreRepository storeRepository,
+        SqliteConnectionFactory connectionFactory,
+        DatabaseInitializer databaseInitializer)
     {
         // نحفظ مرجع مستودع المتجر للتعامل مع جدول Stores.
         _storeRepository = storeRepository;
 
         // نحفظ مرجع مصنع الاتصالات لتنفيذ النسخ الاحتياطي الآمن.
         _connectionFactory = connectionFactory;
+
+        // نحفظ مرجع المُهيّئ لترقية أي قاعدة بيانات قديمة يتم استيرادها تلقائيًا.
+        _databaseInitializer = databaseInitializer;
     }
 
     /// <summary>
@@ -68,12 +77,17 @@ public class StoreService
     }
 
     /// <summary>
-    /// يجهّز كائن متجر جديد بعد التحقق من المدخلات وعدم وجود متجر مسجل محليًا، دون حفظه في القاعدة بعد.
+    /// يجهّز كائن متجر جديد بعد التحقق من المدخلات والموافقة على سياسة الخصوصية وعدم وجود متجر مسجل محليًا.
     /// </summary>
-    public async Task<Store> PrepareNewStoreAsync(string storeName, string storePhone, string password)
+    public async Task<Store> PrepareNewStoreAsync(string storeName, string storePhone, string password, bool privacyPolicyAccepted = true)
     {
         // نتحقق من صحة مدخلات المتجر الجديد ونطبّع الأرقام قبل التجهيز.
         (string cleanName, string cleanPhone, string cleanPassword) = ValidateRegistrationInput(storeName, storePhone, password);
+
+        if (!privacyPolicyAccepted)
+        {
+            throw new ArgumentException("يرجى الموافقة على سياسة الخصوصية وشروط الاستخدام قبل إنشاء الحساب.");
+        }
 
         // نتأكد من عدم وجود متجر مسجل مسبقًا في نفس قاعدة البيانات المحلية.
         if (await HasRegisteredStoreAsync())
@@ -81,14 +95,16 @@ public class StoreService
             throw new InvalidOperationException("يوجد حساب متجر مسجل بالفعل على هذا الجهاز. يمكنك تسجيل الدخول إليه من شاشة الحساب الحالي.");
         }
 
-        // ننشئ كائن المتجر بمعرّف فريد وكلمة مرور مشفرة بـ SHA256.
+        // ننشئ كائن المتجر بمعرّف فريد وكلمة مرور مشفرة بـ SHA256 وتوثيق تاريخ الموافقة على سياسة الخصوصية.
         return new Store
         {
             Id = Guid.NewGuid().ToString(),
             StoreName = cleanName,
             StorePhone = cleanPhone,
             PasswordHash = ComputeSha256Hash(cleanPassword),
-            IsActive = true
+            IsActive = true,
+            PrivacyPolicyAccepted = true,
+            PrivacyPolicyAcceptedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")
         };
     }
 
@@ -310,6 +326,9 @@ public class StoreService
             ExtractOrCopyCandidateDatabase(sourceFilePath, candidateDbPath);
             ValidateImportedDatabaseFile(candidateDbPath);
             await ReplaceLiveDatabaseSafelyAsync(candidateDbPath);
+
+            // نطبّق أي ترقيات أعمدة أو فهارس جديدة على القاعدة المستوردة (مثل أعمدة الموافقة على الخصوصية في النسخ القديمة).
+            await _databaseInitializer.InitializeAsync();
 
             // نقرأ بيانات المتجر المستورد من القاعدة الحية لتحديث شاشة الدخول فورًا.
             Store? importedStore = await _storeRepository.GetAsync();

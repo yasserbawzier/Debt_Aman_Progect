@@ -2,6 +2,42 @@
    أمان الديون — الأنماط المخصصة للموقع الرسمي (أنيميشن الجوال + شريط الآراء الدائري + المودال)
    ============================================================================ */
 
+/* ===== تحسين وضوح وتباعد النصوص العربية ومنع التداخل ===== */
+body {
+    line-height: 1.8;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4 {
+    line-height: 1.5;
+}
+
+.hero-gradient {
+    background: radial-gradient(circle at 18% 20%, rgba(0, 168, 132, 0.22) 0%, transparent 48%),
+                radial-gradient(circle at 85% 80%, rgba(14, 116, 144, 0.24) 0%, transparent 50%),
+                linear-gradient(135deg, #062038 0%, #0A2E4C 52%, #084858 100%);
+}
+
+.cta-emerald {
+    background: linear-gradient(135deg, #00A884 0%, #008B6E 100%);
+    box-shadow: 0 10px 24px -6px rgba(0, 168, 132, 0.45);
+}
+
+.cta-emerald:hover {
+    background: linear-gradient(135deg, #00B892 0%, #009878 100%);
+}
+
+.card-soft {
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.card-soft:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 16px 34px -10px rgba(6, 32, 56, 0.12);
+    border-color: rgba(1, 104, 117, 0.35);
+}
+
 .material-symbols-outlined {
     display: inline-block;
     width: 1em;
@@ -33,6 +69,25 @@
 }
 
 /* ===== الأكورديون للأسئلة الشائعة ===== */
+.faq-item {
+    overflow: hidden;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.faq-item[data-open="true"] {
+    border-color: rgba(1, 104, 117, 0.35);
+    box-shadow: 0 10px 26px -10px rgba(6, 32, 56, 0.10);
+}
+
+.faq-question {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.65;
+    text-align: right;
+}
+
 .faq-content {
     display: grid;
     grid-template-rows: 0fr;
@@ -44,7 +99,22 @@
 }
 
 .faq-inner {
+    min-height: 0;
     overflow: hidden;
+}
+
+.faq-answer-wrap {
+    padding: 14px 20px 20px;
+    border-top: 1px solid #EEF2F6;
+}
+
+.faq-answer {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: pre-line;
+    line-height: 1.9;
+    text-align: right;
+    max-width: 100%;
 }
 
 .faq-chevron {
@@ -286,21 +356,41 @@
     direction: rtl;
     flex: 0 0 calc((100% - 48px) / 4);
     min-width: calc((100% - 48px) / 4);
+    max-width: calc((100% - 48px) / 4);
+    box-sizing: border-box;
+    overflow: hidden;
     background: #FFFFFF;
-    border: 1px solid #C3C6CE;
+    border: 1px solid #E2E8F0;
     border-radius: 20px;
     padding: 20px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     gap: 14px;
-    box-shadow: 0 6px 20px rgba(0, 29, 55, 0.05);
+    box-shadow: 0 8px 24px rgba(6, 32, 56, 0.06);
+}
+
+.review-text {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: pre-line;
+    line-height: 1.85;
+    text-align: right;
+    max-width: 100%;
+}
+
+.review-text.is-clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 @media (max-width: 1100px) {
     .review-slide-card {
         flex: 0 0 calc((100% - 16px) / 2);
         min-width: calc((100% - 16px) / 2);
+        max-width: calc((100% - 16px) / 2);
     }
 }
 
@@ -308,6 +398,7 @@
     .review-slide-card {
         flex: 0 0 100%;
         min-width: 100%;
+        max-width: 100%;
     }
 }
 

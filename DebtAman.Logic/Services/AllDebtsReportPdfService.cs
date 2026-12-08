@@ -18,11 +18,17 @@ public class AllDebtsReportPdfService
     private const string AppContactPhone = "736664065";
     private const string AppWebsiteQrPath = "M0,0 h7 v1 h-7 zM10,0 h2 v1 h-2 zM14,0 h2 v1 h-2 zM18,0 h7 v1 h-7 zM0,1 h1 v1 h-1 zM6,1 h1 v1 h-1 zM8,1 h1 v1 h-1 zM12,1 h1 v1 h-1 zM15,1 h1 v1 h-1 zM18,1 h1 v1 h-1 zM24,1 h1 v1 h-1 zM0,2 h1 v1 h-1 zM2,2 h3 v1 h-3 zM6,2 h1 v1 h-1 zM9,2 h1 v1 h-1 zM11,2 h1 v1 h-1 zM15,2 h1 v1 h-1 zM18,2 h1 v1 h-1 zM20,2 h3 v1 h-3 zM24,2 h1 v1 h-1 zM0,3 h1 v1 h-1 zM2,3 h3 v1 h-3 zM6,3 h1 v1 h-1 zM9,3 h3 v1 h-3 zM14,3 h1 v1 h-1 zM18,3 h1 v1 h-1 zM20,3 h3 v1 h-3 zM24,3 h1 v1 h-1 zM0,4 h1 v1 h-1 zM2,4 h3 v1 h-3 zM6,4 h1 v1 h-1 zM8,4 h1 v1 h-1 zM11,4 h1 v1 h-1 zM13,4 h4 v1 h-4 zM18,4 h1 v1 h-1 zM20,4 h3 v1 h-3 zM24,4 h1 v1 h-1 zM0,5 h1 v1 h-1 zM6,5 h1 v1 h-1 zM9,5 h2 v1 h-2 zM12,5 h1 v1 h-1 zM14,5 h2 v1 h-2 zM18,5 h1 v1 h-1 zM24,5 h1 v1 h-1 zM0,6 h7 v1 h-7 zM8,6 h1 v1 h-1 zM10,6 h1 v1 h-1 zM12,6 h1 v1 h-1 zM14,6 h1 v1 h-1 zM16,6 h1 v1 h-1 zM18,6 h7 v1 h-7 zM9,7 h2 v1 h-2 zM13,7 h2 v1 h-2 zM16,7 h1 v1 h-1 zM0,8 h1 v1 h-1 zM2,8 h1 v1 h-1 zM4,8 h1 v1 h-1 zM6,8 h1 v1 h-1 zM12,8 h2 v1 h-2 zM15,8 h2 v1 h-2 zM20,8 h1 v1 h-1 zM23,8 h1 v1 h-1 zM0,9 h1 v1 h-1 zM3,9 h1 v1 h-1 zM5,9 h1 v1 h-1 zM9,9 h1 v1 h-1 zM11,9 h2 v1 h-2 zM16,9 h3 v1 h-3 zM24,9 h1 v1 h-1 zM5,10 h2 v1 h-2 zM9,10 h4 v1 h-4 zM17,10 h2 v1 h-2 zM20,10 h1 v1 h-1 zM22,10 h3 v1 h-3 zM0,11 h1 v1 h-1 zM4,11 h2 v1 h-2 zM7,11 h2 v1 h-2 zM12,11 h4 v1 h-4 zM23,11 h1 v1 h-1 zM0,12 h2 v1 h-2 zM3,12 h1 v1 h-1 zM5,12 h2 v1 h-2 zM8,12 h1 v1 h-1 zM12,12 h3 v1 h-3 zM16,12 h3 v1 h-3 zM21,12 h1 v1 h-1 zM23,12 h2 v1 h-2 zM2,13 h1 v1 h-1 zM8,13 h1 v1 h-1 zM10,13 h3 v1 h-3 zM16,13 h3 v1 h-3 zM21,13 h1 v1 h-1 zM24,13 h1 v1 h-1 zM0,14 h1 v1 h-1 zM2,14 h1 v1 h-1 zM5,14 h3 v1 h-3 zM9,14 h5 v1 h-5 zM18,14 h2 v1 h-2 zM22,14 h3 v1 h-3 zM1,15 h1 v1 h-1 zM4,15 h2 v1 h-2 zM7,15 h3 v1 h-3 zM12,15 h7 v1 h-7 zM20,15 h1 v1 h-1 zM23,15 h1 v1 h-1 zM0,16 h1 v1 h-1 zM2,16 h3 v1 h-3 zM6,16 h3 v1 h-3 zM10,16 h2 v1 h-2 zM14,16 h8 v1 h-8 zM8,17 h2 v1 h-2 zM11,17 h1 v1 h-1 zM15,17 h2 v1 h-2 zM20,17 h2 v1 h-2 zM23,17 h2 v1 h-2 zM0,18 h7 v1 h-7 zM13,18 h1 v1 h-1 zM15,18 h2 v1 h-2 zM18,18 h1 v1 h-1 zM20,18 h2 v1 h-2 zM23,18 h2 v1 h-2 zM0,19 h1 v1 h-1 zM6,19 h1 v1 h-1 zM10,19 h2 v1 h-2 zM16,19 h1 v1 h-1 zM20,19 h2 v1 h-2 zM0,20 h1 v1 h-1 zM2,20 h3 v1 h-3 zM6,20 h1 v1 h-1 zM8,20 h1 v1 h-1 zM10,20 h1 v1 h-1 zM12,20 h1 v1 h-1 zM16,20 h6 v1 h-6 zM23,20 h2 v1 h-2 zM0,21 h1 v1 h-1 zM2,21 h3 v1 h-3 zM6,21 h1 v1 h-1 zM11,21 h3 v1 h-3 zM19,21 h4 v1 h-4 zM0,22 h1 v1 h-1 zM2,22 h3 v1 h-3 zM6,22 h1 v1 h-1 zM8,22 h1 v1 h-1 zM10,22 h3 v1 h-3 zM14,22 h1 v1 h-1 zM16,22 h2 v1 h-2 zM20,22 h1 v1 h-1 zM24,22 h1 v1 h-1 zM0,23 h1 v1 h-1 zM6,23 h1 v1 h-1 zM9,23 h1 v1 h-1 zM12,23 h5 v1 h-5 zM20,23 h2 v1 h-2 zM23,23 h1 v1 h-1 zM0,24 h7 v1 h-7 zM8,24 h2 v1 h-2 zM11,24 h1 v1 h-1 zM14,24 h3 v1 h-3 zM18,24 h2 v1 h-2 zM23,24 h2 v1 h-2 z";
 
-    // عدد صفوف العملاء المحسوب بدقة لكل صفحة A4 لمنع قص أي صف أو خروج الملخص.
-    private const int MaxRowsSinglePageWithSummary = 17;
-    private const int MaxRowsFirstPageNoSummary = 20;
-    private const int MaxRowsMiddlePageNoSummary = 23;
-    private const int MaxRowsLastPageWithSummary = 19;
+    // عدد صفوف العملاء المحسوب بدقة لكل صفحة A4 لمنع قص أي صف أو خروج الملخص وتقليل عدد الصفحات.
+    private const int MaxRowsSinglePageWithSummary = 20;
+    private const int MaxRowsFirstPageNoSummary = 24;
+    private const int MaxRowsMiddlePageNoSummary = 27;
+    private const int MaxRowsLastPageWithSummary = 22;
+
+    // عدد الصفحات الأقصى في كل دفعة رسم داخل نفس الملف (4 صفحات ≈ 8,984 بكسل) لتفادي حد ارتفاع WebView.
+    public const int DefaultPagesPerBatch = 4;
+
+    // الحد الأقصى للعملاء في كل ملف PDF مستقل (~7 صفحات) لتفادي حد ذاكرة PdfDocument على أندرويد بعد الصفحة 10.
+    public const int MaxCustomersPerPdfFile = 180;
 
     /// <summary>
     /// يبني مستند HTML الكامل لتقرير الديون والأرصدة الشامل مقسمًا إلى صفحات A4 جاهزة للتحويل إلى PDF.
@@ -30,24 +36,215 @@ public class AllDebtsReportPdfService
     public string BuildReportHtml(AllDebtsReportData data, string? cairoRegularBase64 = null, string? cairoBoldBase64 = null)
     {
         List<ReportPageSpec> pages = BuildAllPages(data);
-        int totalPages = pages.Count;
-        string logoDataUri = data.LogoBytes is { Length: > 0 }
-            ? $"data:image/png;base64,{Convert.ToBase64String(data.LogoBytes)}"
-            : string.Empty;
+        string styleBlock = BuildHeadAndStylesBlock(cairoRegularBase64, cairoBoldBase64);
+        string logoDataUri = BuildLogoDataUri(data.LogoBytes);
+
+        return BuildHtmlDocumentForPageRange(data, pages, 0, pages.Count, styleBlock, logoDataUri);
+    }
+
+    /// <summary>
+    /// يولّد ملفات PDF مستقلة تمامًا: ملف/ملفات منفصلة لمن «عليهم ديون» وملف/ملفات منفصلة لمن «لهم فلوس»
+    /// (بحد أقصى 180 عميلًا لكل ملف)، وكل ملف يحتوي في آخر صفحته على إجمالي العملاء والمبلغ الخاص به وحده.
+    /// </summary>
+    public List<AllDebtsReportPart> BuildReportParts(
+        AllDebtsReportData data,
+        string? cairoRegularBase64 = null,
+        string? cairoBoldBase64 = null,
+        int maxCustomersPerFile = MaxCustomersPerPdfFile,
+        int pagesPerBatch = DefaultPagesPerBatch)
+    {
+        int safeLimit = Math.Max(1, maxCustomersPerFile);
+        string styleBlock = BuildHeadAndStylesBlock(cairoRegularBase64, cairoBoldBase64);
+        string logoDataUri = BuildLogoDataUri(data.LogoBytes);
+        string dateStamp = data.GeneratedAt.ToString("yyyyMMdd_HHmm");
+
+        var rawParts = new List<(bool IsCredit, int CustomerCount, int FromIndex, int ToIndex, AllDebtsReportData PartData, List<ReportPageSpec> Pages)>();
+        AppendIndependentSectionParts(rawParts, data, data.Debtors, isCreditSection: false, safeLimit);
+        AppendIndependentSectionParts(rawParts, data, data.Creditors, isCreditSection: true, safeLimit);
+
+        var parts = new List<AllDebtsReportPart>(rawParts.Count);
+        for (int i = 0; i < rawParts.Count; i++)
+        {
+            int partNumber = i + 1;
+            var raw = rawParts[i];
+            string shortKind = raw.IsCredit ? "لهم فلوس" : "عليهم ديون";
+            string fileSlug = raw.IsCredit ? "لهم_فلوس" : "عليهم_ديون";
+
+            parts.Add(BuildPartFromPages(
+                raw.PartData,
+                raw.Pages,
+                partNumber,
+                rawParts.Count,
+                raw.IsCredit,
+                raw.CustomerCount,
+                displayTitle: $"{partNumber} {shortKind}",
+                subtitle: $"{raw.CustomerCount} عميل ({raw.FromIndex} – {raw.ToIndex})",
+                suggestedFileName: $"{partNumber}_{fileSlug}_{dateStamp}.pdf",
+                styleBlock,
+                logoDataUri,
+                pagesPerBatch));
+        }
+
+        return parts;
+    }
+
+    private static void AppendIndependentSectionParts(
+        List<(bool IsCredit, int CustomerCount, int FromIndex, int ToIndex, AllDebtsReportData PartData, List<ReportPageSpec> Pages)> rawParts,
+        AllDebtsReportData sourceData,
+        List<Customer> customers,
+        bool isCreditSection,
+        int maxPerFile)
+    {
+        if (customers.Count == 0)
+        {
+            return;
+        }
+
+        for (int start = 0; start < customers.Count; start += maxPerFile)
+        {
+            int count = Math.Min(maxPerFile, customers.Count - start);
+            int fromIndex = start + 1;
+            int toIndex = start + count;
+            List<Customer> slice = customers.GetRange(start, count);
+            decimal sliceTotal = isCreditSection
+                ? slice.Sum(c => Math.Abs(c.Balance))
+                : slice.Sum(c => c.Balance);
+
+            // ننشئ كائن بيانات مستقل لكل ملف حتى يعرض آخر صفحة إجمالي هذا الملف تحديدًا.
+            var partData = new AllDebtsReportData
+            {
+                StoreName = sourceData.StoreName,
+                StorePhone = sourceData.StorePhone,
+                GeneratedAt = sourceData.GeneratedAt,
+                Debtors = isCreditSection ? new List<Customer>() : slice,
+                TotalDebt = isCreditSection ? 0m : sliceTotal,
+                Creditors = isCreditSection ? slice : new List<Customer>(),
+                TotalCredit = isCreditSection ? sliceTotal : 0m,
+                LogoBytes = sourceData.LogoBytes
+            };
+
+            // نُكمل الترقيم التسلسلي للعملاء عبر الملفات المتتالية (1–180 ثم 181–360 وهكذا).
+            List<List<CustomerRow>> chunks = PaginateCustomers(slice, startingRowNumber: fromIndex);
+            var pages = new List<ReportPageSpec>(chunks.Count);
+
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                pages.Add(new ReportPageSpec(
+                    IsCreditSection: isCreditSection,
+                    IsSectionFirstPage: i == 0,
+                    IsSectionLastPage: i == chunks.Count - 1,
+                    Rows: chunks[i]));
+            }
+
+            rawParts.Add((isCreditSection, slice.Count, fromIndex, toIndex, partData, pages));
+        }
+    }
+
+    private static AllDebtsReportPart BuildPartFromPages(
+        AllDebtsReportData partData,
+        List<ReportPageSpec> pages,
+        int partNumber,
+        int totalParts,
+        bool isCreditSection,
+        int customerCount,
+        string displayTitle,
+        string subtitle,
+        string suggestedFileName,
+        string styleBlock,
+        string logoDataUri,
+        int pagesPerBatch)
+    {
+        int safeBatchSize = Math.Max(1, pagesPerBatch);
+        var batches = new List<string>();
+        for (int startIndex = 0; startIndex < pages.Count; startIndex += safeBatchSize)
+        {
+            int count = Math.Min(safeBatchSize, pages.Count - startIndex);
+            batches.Add(BuildHtmlDocumentForPageRange(partData, pages, startIndex, count, styleBlock, logoDataUri));
+        }
+
+        string fullHtml = BuildHtmlDocumentForPageRange(partData, pages, 0, pages.Count, styleBlock, logoDataUri);
+        return new AllDebtsReportPart
+        {
+            PartNumber = partNumber,
+            TotalParts = totalParts,
+            IsCreditSection = isCreditSection,
+            CustomerCount = customerCount,
+            DisplayTitle = displayTitle,
+            Subtitle = subtitle,
+            SuggestedFileName = suggestedFileName,
+            HtmlBatches = batches,
+            FullHtml = fullHtml
+        };
+    }
+
+    /// <summary>
+    /// يبني تقرير الديون الشامل على شكل دفعات HTML صغيرة (4 صفحات لكل دفعة افتراضيًا)
+    /// لضمان رسم جميع العملاء على أندرويد بدون صفحات فارغة أو تجمّد للواجهة حتى لو تجاوز العدد 500+ عميل.
+    /// </summary>
+    public List<string> BuildReportHtmlBatches(
+        AllDebtsReportData data,
+        string? cairoRegularBase64 = null,
+        string? cairoBoldBase64 = null,
+        int pagesPerBatch = DefaultPagesPerBatch)
+    {
+        int safeBatchSize = Math.Max(1, pagesPerBatch);
+        List<ReportPageSpec> pages = BuildAllPages(data);
+        string styleBlock = BuildHeadAndStylesBlock(cairoRegularBase64, cairoBoldBase64);
+        string logoDataUri = BuildLogoDataUri(data.LogoBytes);
+
+        var batches = new List<string>();
+        for (int startIndex = 0; startIndex < pages.Count; startIndex += safeBatchSize)
+        {
+            int count = Math.Min(safeBatchSize, pages.Count - startIndex);
+            batches.Add(BuildHtmlDocumentForPageRange(data, pages, startIndex, count, styleBlock, logoDataUri));
+        }
+
+        return batches;
+    }
+
+    /// <summary>
+    /// يبني مستند HTML كاملًا لنطاق محدد من الصفحات مع الحفاظ على الترقيم التسلسلي المتصل للصفحات.
+    /// </summary>
+    private static string BuildHtmlDocumentForPageRange(
+        AllDebtsReportData data,
+        List<ReportPageSpec> allPages,
+        int startIndex,
+        int count,
+        string headAndStylesBlock,
+        string logoDataUri)
+    {
+        int totalPages = allPages.Count;
+        int endIndex = startIndex + count;
 
         var sb = new StringBuilder();
-        sb.AppendLine("<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\" /><style>");
-        AppendFontFaces(sb, cairoRegularBase64, cairoBoldBase64);
-        AppendStyles(sb);
-        sb.AppendLine("</style></head><body>");
+        sb.Append(headAndStylesBlock);
+        sb.AppendLine("<body>");
 
-        for (int i = 0; i < totalPages; i++)
+        for (int i = startIndex; i < endIndex; i++)
         {
-            AppendPageHtml(sb, data, logoDataUri, pages[i], i + 1, totalPages);
+            bool isLastInBatch = i == endIndex - 1;
+            AppendPageHtml(sb, data, logoDataUri, allPages[i], i + 1, totalPages, isLastInBatch);
         }
 
         sb.AppendLine("</body></html>");
         return sb.ToString();
+    }
+
+    private static string BuildHeadAndStylesBlock(string? cairoRegularBase64, string? cairoBoldBase64)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\" /><style>");
+        AppendFontFaces(sb, cairoRegularBase64, cairoBoldBase64);
+        AppendStyles(sb);
+        sb.AppendLine("</style></head>");
+        return sb.ToString();
+    }
+
+    private static string BuildLogoDataUri(byte[]? logoBytes)
+    {
+        return logoBytes is { Length: > 0 }
+            ? $"data:image/png;base64,{Convert.ToBase64String(logoBytes)}"
+            : string.Empty;
     }
 
     /// <summary>
@@ -86,12 +283,12 @@ public class AllDebtsReportPdfService
     /// <summary>
     /// يقسّم قائمة العملاء إلى صفحات A4 مع ترقيم تسلسلي مستمر لكل قسم.
     /// </summary>
-    private static List<List<CustomerRow>> PaginateCustomers(List<Customer> customers)
+    private static List<List<CustomerRow>> PaginateCustomers(List<Customer> customers, int startingRowNumber = 1)
     {
         var allRows = new List<CustomerRow>(customers.Count);
         for (int i = 0; i < customers.Count; i++)
         {
-            allRows.Add(new CustomerRow(i + 1, customers[i]));
+            allRows.Add(new CustomerRow(startingRowNumber + i, customers[i]));
         }
 
         if (allRows.Count <= MaxRowsSinglePageWithSummary)
@@ -130,17 +327,17 @@ public class AllDebtsReportPdfService
         string logoDataUri,
         ReportPageSpec spec,
         int pageNumber,
-        int totalPages)
+        int totalPages,
+        bool isLastInDocument)
     {
-        bool isFinalDocumentPage = pageNumber == totalPages;
-        string pageClass = isFinalDocumentPage ? "pdf-page last-page" : "pdf-page";
+        string pageClass = isLastInDocument ? "pdf-page last-page" : "pdf-page";
 
         sb.AppendLine($"<div class=\"{pageClass}\"><div class=\"page-body\">");
         AppendTopHeader(sb, data, logoDataUri);
 
         if (spec.IsSectionFirstPage)
         {
-            AppendSectionBanner(sb, data, spec.IsCreditSection);
+            AppendSectionBanner(sb, data, spec.IsCreditSection, spec.RangeNote);
         }
 
         AppendCustomersTable(sb, spec.Rows, spec.IsCreditSection, spec.IsSectionFirstPage);
@@ -192,15 +389,18 @@ public class AllDebtsReportPdfService
     /// <summary>
     /// يبني شريط العنوان وعنوان القائمة لكل قسم (العملاء المدينين أو العملاء الذين لهم فلوس).
     /// </summary>
-    private static void AppendSectionBanner(StringBuilder sb, AllDebtsReportData data, bool isCreditSection)
+    private static void AppendSectionBanner(StringBuilder sb, AllDebtsReportData data, bool isCreditSection, string? rangeNote = null)
     {
         string bannerClass = isCreditSection ? "banner banner-credit" : "banner";
         string bannerTitle = isCreditSection
             ? "تقرير الأرصدة الدائنة — العملاء الذين لهم فلوس"
             : "تقرير الديون الشامل — العملاء الذين عليهم ديون";
-        string sectionTitle = isCreditSection
+        string baseSectionTitle = isCreditSection
             ? $"قائمة العملاء الذين لهم فلوس ({data.Creditors.Count} عميل)"
             : $"قائمة العملاء الذين عليهم ديون ({data.Debtors.Count} عميل)";
+        string sectionTitle = string.IsNullOrWhiteSpace(rangeNote)
+            ? baseSectionTitle
+            : $"{baseSectionTitle} — {rangeNote}";
         string orderNote = isCreditSection
             ? $"مرتبة من الأكثر رصيدًا دائنًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})"
             : $"مرتبة من الأعلى دينًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})";
@@ -331,8 +531,8 @@ public class AllDebtsReportPdfService
             .table-wrap { border: 1px solid #DCE2EA; border-radius: 12px; overflow: hidden; }
             .table-wrap.cont-table { margin-top: 14px; }
             table { width: 100%; border-collapse: collapse; }
-            thead th { background: #F1F5F9; color: #001D37; font-size: 11.5px; font-weight: 700; padding: 8px 6px; text-align: center; }
-            tbody td { padding: 7px 6px; border-top: 1px solid #EEF2F6; text-align: center; font-size: 11.5px; vertical-align: middle; }
+            thead th { background: #F1F5F9; color: #001D37; font-size: 11px; font-weight: 700; padding: 7px 6px; text-align: center; }
+            tbody td { padding: 5.5px 6px; border-top: 1px solid #EEF2F6; text-align: center; font-size: 11px; line-height: 1.38; vertical-align: middle; }
             tbody td.name-col { text-align: right; font-weight: 700; color: #0F172A; }
             .amt-debt { color: #BA1A1A; font-weight: 700; }
             .amt-credit { color: #2151DA; font-weight: 700; }
@@ -360,5 +560,6 @@ public class AllDebtsReportPdfService
         bool IsCreditSection,
         bool IsSectionFirstPage,
         bool IsSectionLastPage,
-        List<CustomerRow> Rows);
+        List<CustomerRow> Rows,
+        string? RangeNote = null);
 }
