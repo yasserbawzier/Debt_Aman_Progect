@@ -131,6 +131,9 @@ public partial class RegisterPage : ContentPage
         PasswordEntry.IsPassword = !PasswordEntry.IsPassword;
         string iconKey = PasswordEntry.IsPassword ? "Icon_Visibility" : "Icon_VisibilityOff";
         EyeIconPath.Data = IconGeometryHelper.GetGeometry(iconKey);
+
+        // نعيد حقل كلمة المرور للتركيز حتى تبقى الكتابة مرئية فوق الكيبورد.
+        Dispatcher.Dispatch(() => PasswordEntry.Focus());
     }
 
     /// <summary>

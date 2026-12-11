@@ -196,7 +196,7 @@
                                                    Keyboard="Telephone"
                                                    FlowDirection="LeftToRight"
                                                    HorizontalTextAlignment="Start"
-                                                   Placeholder="771 234 567"
+                                                   Placeholder="رقم جوال العميل"
                                                    PlaceholderColor="{StaticResource LightOutline}"
                                                    TextColor="{StaticResource LightOnSurface}"
                                                    FontFamily="CairoSemiBold"

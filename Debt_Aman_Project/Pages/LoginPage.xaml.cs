@@ -207,6 +207,9 @@ public partial class LoginPage : ContentPage
         PasswordEntry.IsPassword = !PasswordEntry.IsPassword;
         string iconKey = PasswordEntry.IsPassword ? "Icon_Visibility" : "Icon_VisibilityOff";
         EyeIconPath.Data = IconGeometryHelper.GetGeometry(iconKey);
+
+        // نعيد حقل الرمز للتركيز بعد ضغط العين حتى يبقى المؤشر والكيبورد فوقها ظاهرين.
+        Dispatcher.Dispatch(() => PasswordEntry.Focus());
     }
 
     /// <summary>
