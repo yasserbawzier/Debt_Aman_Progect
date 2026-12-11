@@ -56,6 +56,7 @@ public partial class LoginPage : ContentPage
 
         // نربط الأيقونات المتجهة بعناصر الواجهة.
         InitializeIcons();
+        PageKeyboardScrollHelper.Attach(this, PageScrollView);
     }
 
     /// <summary>

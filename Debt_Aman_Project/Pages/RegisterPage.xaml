@@ -6,7 +6,8 @@
              BackgroundColor="{StaticResource LightSurface}"
              Shell.NavBarIsVisible="False">
 
-    <ScrollView HorizontalScrollBarVisibility="Never"
+    <ScrollView x:Name="PageScrollView"
+                HorizontalScrollBarVisibility="Never"
                 VerticalScrollBarVisibility="Never">
         <Grid Padding="20,32"
               VerticalOptions="Center">
@@ -107,7 +108,7 @@
                                           VerticalOptions="Center" />
                                     <Entry x:Name="StorePhoneEntry"
                                            Grid.Column="1"
-                                           Placeholder="771234567"
+                                           Placeholder="736664065"
                                            Keyboard="Telephone"
                                            FontFamily="CairoSemiBold"
                                            FontSize="13"

@@ -36,6 +36,7 @@ public partial class RegisterPage : ContentPage
 
         // نربط الأيقونات الرسومية بحقول الإدخال وزر الدخول.
         InitializeIcons();
+        PageKeyboardScrollHelper.Attach(this, PageScrollView);
     }
 
     /// <summary>
