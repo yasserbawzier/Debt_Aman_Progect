@@ -1,3 +1,4 @@
+using System.Globalization;
 using DebtAman.Data.Models;
 using DebtAman.Data.Repositories;
 using DebtAman.Logic.Constants;
@@ -11,24 +12,22 @@ namespace DebtAman.Logic.Services;
 /// </summary>
 public class PaymentBondService
 {
-    // مراجع مستودعات طبقة البيانات المحقونة عبر الـ Constructor.
+    // مرجع مستودع سندات القبض في طبقة البيانات المحقون عبر الـ Constructor.
     private readonly PaymentBondRepository _paymentBondRepository;
-    private readonly InvoiceRepository _invoiceRepository;
 
     // صيغة التاريخ والوقت القياسية المعتمدة في مخطط قاعدة البيانات.
     private const string IsoDateTimeFormat = "yyyy-MM-ddTHH:mm:ss";
 
     /// <summary>
-    /// يهيئ خدمة سندات القبض بمستودعي السندات والفواتير.
+    /// يهيئ خدمة سندات القبض بمستودع السندات.
     /// </summary>
-    public PaymentBondService(PaymentBondRepository paymentBondRepository, InvoiceRepository invoiceRepository)
+    public PaymentBondService(PaymentBondRepository paymentBondRepository)
     {
         _paymentBondRepository = paymentBondRepository;
-        _invoiceRepository = invoiceRepository;
     }
 
     /// <summary>
-    /// يتحقق من سند القبض، ويوزّع مبلغه تلقائيًا على فواتير العميل المفتوحة (الأقدم أولًا)، ثم يحفظه.
+    /// يتحقق من سند القبض ثم يحفظه مع توليد الرقم التسلسلي والتوزيع التلقائي (FIFO) ذريًا داخل معاملة واحدة.
     /// </summary>
     /// <param name="bond">بيانات سند القبض المراد تسجيله.</param>
     /// <returns>سند القبض بعد توليد رقمه وتوزيعاته وحفظه.</returns>
@@ -37,14 +36,11 @@ public class PaymentBondService
         // نتحقق من صحة العميل والمبلغ قبل الحفظ.
         ValidateBond(bond);
 
-        // نجهّز المعرّف والرقم التسلسلي وتاريخ الإصدار.
-        await PrepareNewBondMetadataAsync(bond);
+        // نجهّز المعرّف وتاريخ الإصدار، ويتولى المستودع الترقيم والتوزيع التلقائي ذريًا داخل نفس المعاملة.
+        PrepareNewBondMetadata(bond);
+        bond.Allocations = null;
+        bond.AllocatedAmount = 0m;
 
-        // نوزّع مبلغ السند تلقائيًا على الفواتير غير المسدّدة (الأقدم أولًا FIFO).
-        bond.Allocations = await BuildAutomaticAllocationsAsync(bond);
-        bond.AllocatedAmount = bond.Allocations.Sum(a => a.AllocatedAmount);
-
-        // نحفظ السند وتوزيعاته ونحدّث آخر حركة للعميل داخل معاملة واحدة.
         await _paymentBondRepository.AddWithAllocationsAsync(bond);
         return bond;
     }
@@ -131,57 +127,18 @@ public class PaymentBondService
     }
 
     /// <summary>
-    /// يجهّز المعرّف والرقم التسلسلي وتاريخ الإصدار ونظافة الملاحظات لسند القبض الجديد.
+    /// يجهّز المعرّف وتاريخ الإصدار ونظافة الملاحظات لسند القبض الجديد (يُولد الرقم التسلسلي داخل معاملة الحفظ).
     /// </summary>
-    private async Task PrepareNewBondMetadataAsync(PaymentBond bond)
+    private static void PrepareNewBondMetadata(PaymentBond bond)
     {
         bond.Id = Guid.NewGuid().ToString();
-        bond.BondNumber = await _paymentBondRepository.GetNextBondNumberAsync();
+        bond.BondNumber = 0;
         bond.CustomerId = bond.CustomerId.Trim();
         bond.Notes = string.IsNullOrWhiteSpace(bond.Notes) ? null : bond.Notes.Trim();
         bond.IsDeleted = false;
         bond.IssueDate = string.IsNullOrWhiteSpace(bond.IssueDate)
-            ? DateTime.Now.ToString(IsoDateTimeFormat)
+            ? DateTime.Now.ToString(IsoDateTimeFormat, CultureInfo.InvariantCulture)
             : bond.IssueDate.Trim();
-    }
-
-    /// <summary>
-    /// يوزّع مبلغ السند تلقائيًا على فواتير العميل غير المسدّدة بالكامل من الأقدم إلى الأحدث (FIFO).
-    /// إذا كان مبلغ السند أكبر من الفواتير المفتوحة، يبقى الفائض رصيدًا دائنًا للعميل.
-    /// </summary>
-    private async Task<List<PaymentAllocation>> BuildAutomaticAllocationsAsync(PaymentBond bond)
-    {
-        var allocations = new List<PaymentAllocation>();
-        List<Invoice> unpaidInvoices = await _invoiceRepository.GetUnpaidByCustomerIdAsync(bond.CustomerId);
-        decimal remainingAmount = bond.Amount;
-
-        foreach (Invoice invoice in unpaidInvoices)
-        {
-            if (remainingAmount <= 0m)
-            {
-                break;
-            }
-
-            decimal invoiceRemaining = invoice.Total - invoice.PaidAmount;
-            if (invoiceRemaining <= 0m)
-            {
-                continue;
-            }
-
-            decimal allocated = Math.Min(remainingAmount, invoiceRemaining);
-            allocations.Add(new PaymentAllocation
-            {
-                Id = Guid.NewGuid().ToString(),
-                PaymentBondId = bond.Id,
-                InvoiceId = invoice.Id,
-                AllocatedAmount = allocated,
-                IsDeleted = false
-            });
-
-            remainingAmount -= allocated;
-        }
-
-        return allocations;
     }
 
     /// <summary>

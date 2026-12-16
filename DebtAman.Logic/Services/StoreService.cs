@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -104,7 +105,7 @@ public class StoreService
             PasswordHash = ComputeSha256Hash(cleanPassword),
             IsActive = true,
             PrivacyPolicyAccepted = true,
-            PrivacyPolicyAcceptedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")
+            PrivacyPolicyAcceptedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)
         };
     }
 
@@ -277,8 +278,21 @@ public class StoreService
         }
     }
 
+    // الجداول الأساسية المطلوب وجودها في أي قاعدة بيانات صالحة لتطبيق أمان الديون.
+    private static readonly string[] RequiredDatabaseTables =
+    [
+        "Stores",
+        "Customers",
+        "Invoices",
+        "InvoiceItems",
+        "PaymentBonds",
+        "PaymentAllocations",
+        "Subscriptions"
+    ];
+
     /// <summary>
-    /// ينشئ نسخة احتياطية آمنة وكاملة من قاعدة بيانات SQLite (بعد دمج ملف WAL) في المسار المحدد.
+    /// ينشئ نسخة احتياطية آمنة وكاملة من قاعدة بيانات SQLite (بعد دمج ملف WAL)،
+    /// ويتحقق من سلامتها عبر PRAGMA integrity_check ثم ينقلها ذريًا للمسار النهائي.
     /// </summary>
     public async Task CreateLocalBackupAsync(string destinationFilePath)
     {
@@ -289,18 +303,61 @@ public class StoreService
             Directory.CreateDirectory(directory);
         }
 
-        // نستخدم BackupDatabase مع تعطيل Pooling حتى يُغلق مقبض الملف فورًا ويمكن ضغطه ومشاركته بدون قفل.
-        var destinationBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        // نكتب النسخة أولًا إلى ملف مؤقت حتى لا نترك ملفًا ناقصًا أو تالفًا عند أي خطأ مفاجئ.
+        string tempBackupPath = $"{destinationFilePath}.{Guid.NewGuid():N}.tmp";
+
+        try
         {
-            DataSource = destinationFilePath,
+            await WriteSqliteBackupToFileAsync(tempBackupPath);
+            VerifyBackupFileIntegrity(tempBackupPath);
+            File.Move(tempBackupPath, destinationFilePath, overwrite: true);
+        }
+        catch
+        {
+            DeleteTempFileQuietly(tempBackupPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// ينفّذ نسخ SQLite BackupDatabase إلى مسار محدد مع تعطيل Pooling لتحرير المقبض فورًا.
+    /// </summary>
+    private async Task WriteSqliteBackupToFileAsync(string targetFilePath)
+    {
+        var destinationBuilder = new SqliteConnectionStringBuilder
+        {
+            DataSource = targetFilePath,
             Pooling = false
         };
 
         await using var sourceConnection = await _connectionFactory.CreateOpenConnectionAsync();
-        await using var destinationConnection = new Microsoft.Data.Sqlite.SqliteConnection(destinationBuilder.ToString());
+        await using var destinationConnection = new SqliteConnection(destinationBuilder.ToString());
         await destinationConnection.OpenAsync();
         sourceConnection.BackupDatabase(destinationConnection);
         await destinationConnection.CloseAsync();
+    }
+
+    /// <summary>
+    /// يتحقق أن ملف النسخة الاحتياطية غير فارغ ويجتاز فحص السلامة PRAGMA integrity_check.
+    /// </summary>
+    private static void VerifyBackupFileIntegrity(string backupFilePath)
+    {
+        var fileInfo = new FileInfo(backupFilePath);
+        if (!fileInfo.Exists || fileInfo.Length == 0)
+        {
+            throw new IOException("ملف النسخة الاحتياطية الناتج فارغ أو غير موجود.");
+        }
+
+        var verifyBuilder = new SqliteConnectionStringBuilder
+        {
+            DataSource = backupFilePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false
+        };
+
+        using var connection = new SqliteConnection(verifyBuilder.ToString());
+        connection.Open();
+        AssertSqliteIntegrityOk(connection);
     }
 
     /// <summary>
@@ -312,25 +369,61 @@ public class StoreService
     }
 
     /// <summary>
-    /// يستورد قاعدة بيانات من ملف نسخة احتياطية (.zip أو .db) بعد التحقق من سلامتها،
-    /// ويستبدل بها القاعدة الحالية بأمان عبر SQLite BackupDatabase دون مشاكل قفل أو ملفات WAL.
+    /// يستورد قاعدة بيانات من ملف نسخة احتياطية (.zip أو .db) بعد التحقق الكامل من سلامتها وجداولها،
+    /// مع أخذ نسخة أمان مؤقتة من القاعدة الحية للتراجع التلقائي (Rollback) إذا فشل الاستبدال لأي سبب.
     /// </summary>
     public async Task<Store> ImportDatabaseAsync(string sourceFilePath, string tempDirectory)
     {
-        // نجهّز مجلد العمل المؤقت ونستخرج ملف القاعدة المرشح للاستيراد.
         Directory.CreateDirectory(tempDirectory);
         string candidateDbPath = Path.Combine(tempDirectory, $"import_{Guid.NewGuid():N}.db");
+        string rollbackDbPath = Path.Combine(tempDirectory, $"rollback_{Guid.NewGuid():N}.db");
+        bool hasRollbackSnapshot = false;
 
         try
         {
             ExtractOrCopyCandidateDatabase(sourceFilePath, candidateDbPath);
             ValidateImportedDatabaseFile(candidateDbPath);
-            await ReplaceLiveDatabaseSafelyAsync(candidateDbPath);
+            hasRollbackSnapshot = await TryCaptureLiveRollbackSnapshotAsync(rollbackDbPath);
 
-            // نطبّق أي ترقيات أعمدة أو فهارس جديدة على القاعدة المستوردة (مثل أعمدة الموافقة على الخصوصية في النسخ القديمة).
+            return await ApplyValidatedImportWithRollbackAsync(candidateDbPath, rollbackDbPath, hasRollbackSnapshot);
+        }
+        finally
+        {
+            DeleteTempFileQuietly(candidateDbPath);
+            DeleteTempFileQuietly(rollbackDbPath);
+        }
+    }
+
+    /// <summary>
+    /// يلتقط نسخة احتياطية سريعة من القاعدة الحية الحالية قبل الاستبدال للرجوع إليها عند حدوث أي خطأ.
+    /// </summary>
+    private async Task<bool> TryCaptureLiveRollbackSnapshotAsync(string rollbackDbPath)
+    {
+        try
+        {
+            await WriteSqliteBackupToFileAsync(rollbackDbPath);
+            return File.Exists(rollbackDbPath) && new FileInfo(rollbackDbPath).Length > 0;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر إنشاء لقطة التراجع قبل الاستيراد: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// يستبدل القاعدة الحية بالملف المتحقق منه ويرقّي المخطط، ويعيد لقطة التراجع تلقائيًا عند أي فشل.
+    /// </summary>
+    private async Task<Store> ApplyValidatedImportWithRollbackAsync(
+        string candidateDbPath,
+        string rollbackDbPath,
+        bool hasRollbackSnapshot)
+    {
+        try
+        {
+            await ReplaceLiveDatabaseSafelyAsync(candidateDbPath);
             await _databaseInitializer.InitializeAsync();
 
-            // نقرأ بيانات المتجر المستورد من القاعدة الحية لتحديث شاشة الدخول فورًا.
             Store? importedStore = await _storeRepository.GetAsync();
             if (importedStore is null)
             {
@@ -339,9 +432,30 @@ public class StoreService
 
             return importedStore;
         }
-        finally
+        catch
         {
-            DeleteTempFileQuietly(candidateDbPath);
+            if (hasRollbackSnapshot)
+            {
+                await TryRestoreRollbackSnapshotAsync(rollbackDbPath);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// يستعيد لقطة القاعدة السابقة بأمان إذا فشل استيراد الملف الجديد في منتصف الطريق.
+    /// </summary>
+    private async Task TryRestoreRollbackSnapshotAsync(string rollbackDbPath)
+    {
+        try
+        {
+            await ReplaceLiveDatabaseSafelyAsync(rollbackDbPath);
+            await _databaseInitializer.InitializeAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر استعادة لقطة التراجع بعد فشل الاستيراد: {ex.Message}");
         }
     }
 
@@ -356,6 +470,11 @@ public class StoreService
     /// </summary>
     private static void ExtractOrCopyCandidateDatabase(string sourceFilePath, string candidateDbPath)
     {
+        if (!File.Exists(sourceFilePath))
+        {
+            throw new InvalidOperationException("تعذّر قراءة الملف المختار. يرجى المحاولة مرة أخرى.");
+        }
+
         byte[] header = ReadFileHeaderBytes(sourceFilePath, SqliteFileHeader.Length);
 
         if (IsZipHeader(header))
@@ -375,10 +494,27 @@ public class StoreService
 
     private static byte[] ReadFileHeaderBytes(string filePath, int maxLength)
     {
-        byte[] buffer = new byte[maxLength];
         using FileStream stream = File.OpenRead(filePath);
-        int read = stream.Read(buffer, 0, maxLength);
-        return read == maxLength ? buffer : buffer[..read];
+        return ReadStreamHeaderBytes(stream, maxLength);
+    }
+
+    private static byte[] ReadStreamHeaderBytes(Stream stream, int maxLength)
+    {
+        byte[] buffer = new byte[maxLength];
+        int totalRead = 0;
+
+        while (totalRead < maxLength)
+        {
+            int read = stream.Read(buffer, totalRead, maxLength - totalRead);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            totalRead += read;
+        }
+
+        return totalRead == maxLength ? buffer : buffer[..totalRead];
     }
 
     private static bool IsZipHeader(byte[] header)
@@ -406,13 +542,36 @@ public class StoreService
 
     private static void ExtractDatabaseFromZip(string zipPath, string candidateDbPath)
     {
-        using ZipArchive archive = ZipFile.OpenRead(zipPath);
+        try
+        {
+            using ZipArchive archive = ZipFile.OpenRead(zipPath);
+            ZipArchiveEntry? dbEntry = FindDatabaseEntryInArchive(archive);
+
+            if (dbEntry is null)
+            {
+                throw new InvalidOperationException("ملف الضغط المختار لا يحتوي على ملف قاعدة بيانات (.db).");
+            }
+
+            dbEntry.ExtractToFile(candidateDbPath, overwrite: true);
+        }
+        catch (InvalidDataException)
+        {
+            throw new InvalidOperationException("ملف الضغط المختار تالف أو غير صالح للاستيراد.");
+        }
+        catch (IOException)
+        {
+            throw new InvalidOperationException("تعذّر فك ضغط ملف النسخة الاحتياطية. تأكد من سلامة الملف.");
+        }
+    }
+
+    private static ZipArchiveEntry? FindDatabaseEntryInArchive(ZipArchive archive)
+    {
         ZipArchiveEntry? dbEntry = archive.Entries.FirstOrDefault(
             entry => entry.Name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
                   || entry.Name.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase));
 
         // إذا تم تغيير اسم الملف داخل الضغط، نبحث عن أي ملف داخله يبدأ بترويسة SQLite الحقيقية.
-        dbEntry ??= archive.Entries.FirstOrDefault(entry =>
+        return dbEntry ?? archive.Entries.FirstOrDefault(entry =>
         {
             if (entry.Length < SqliteFileHeader.Length)
             {
@@ -420,48 +579,81 @@ public class StoreService
             }
 
             using Stream entryStream = entry.Open();
-            byte[] entryHeader = new byte[SqliteFileHeader.Length];
-            int bytesRead = entryStream.Read(entryHeader, 0, entryHeader.Length);
-            return bytesRead == SqliteFileHeader.Length && IsSqliteHeader(entryHeader);
+            byte[] entryHeader = ReadStreamHeaderBytes(entryStream, SqliteFileHeader.Length);
+            return IsSqliteHeader(entryHeader);
         });
-
-        if (dbEntry is null)
-        {
-            throw new InvalidOperationException("ملف الضغط المختار لا يحتوي على ملف قاعدة بيانات (.db).");
-        }
-
-        dbEntry.ExtractToFile(candidateDbPath, overwrite: true);
     }
 
     /// <summary>
-    /// يتحقق أن الملف المستورد قاعدة بيانات SQLite صالحة وتحتوي جدول Stores بحساب متجر فعلي.
+    /// يتحقق أن الملف المستورد قاعدة بيانات SQLite سليمة (integrity_check = ok) وتحتوي الجداول الأساسية وحساب متجر.
     /// </summary>
     private static void ValidateImportedDatabaseFile(string candidateDbPath)
     {
-        var readOnlyBuilder = new SqliteConnectionStringBuilder
+        // نفتح النسخة المؤقتة بوضع ReadWrite حتى تنجح القراءة حتى لو كانت القاعدة منسوخة من وضع WAL بدون ملفات جانبية.
+        var builder = new SqliteConnectionStringBuilder
         {
             DataSource = candidateDbPath,
-            Mode = SqliteOpenMode.ReadOnly,
+            Mode = SqliteOpenMode.ReadWrite,
             Pooling = false
         };
 
         try
         {
-            using var connection = new SqliteConnection(readOnlyBuilder.ToString());
+            using var connection = new SqliteConnection(builder.ToString());
             connection.Open();
 
-            using var command = connection.CreateCommand();
-            command.CommandText = """SELECT COUNT(1) FROM "Stores";""";
-            long storeCount = Convert.ToInt64(command.ExecuteScalar() ?? 0);
-
-            if (storeCount <= 0)
-            {
-                throw new InvalidOperationException("قاعدة البيانات المختارة فارغة ولا تحتوي على حساب متجر مسجل.");
-            }
+            AssertSqliteIntegrityOk(connection);
+            AssertRequiredTablesExist(connection);
+            AssertHasRegisteredStore(connection);
         }
         catch (SqliteException)
         {
             throw new InvalidOperationException("الملف المختار تالف أو ليس قاعدة بيانات صالحة لتطبيق أمان الديون.");
+        }
+    }
+
+    private static void AssertSqliteIntegrityOk(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA integrity_check(1);";
+        string? result = Convert.ToString(command.ExecuteScalar());
+
+        if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("ملف قاعدة البيانات المختار تالف ولم يجتز فحص السلامة.");
+        }
+    }
+
+    private static void AssertRequiredTablesExist(SqliteConnection connection)
+    {
+        var existingTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table';";
+
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            existingTables.Add(reader.GetString(0));
+        }
+
+        foreach (string requiredTable in RequiredDatabaseTables)
+        {
+            if (!existingTables.Contains(requiredTable))
+            {
+                throw new InvalidOperationException("الملف المختار ليس قاعدة بيانات كاملة لتطبيق أمان الديون.");
+            }
+        }
+    }
+
+    private static void AssertHasRegisteredStore(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """SELECT COUNT(1) FROM "Stores";""";
+        long storeCount = Convert.ToInt64(command.ExecuteScalar() ?? 0);
+
+        if (storeCount <= 0)
+        {
+            throw new InvalidOperationException("قاعدة البيانات المختارة فارغة ولا تحتوي على حساب متجر مسجل.");
         }
     }
 
@@ -473,7 +665,7 @@ public class StoreService
         var sourceBuilder = new SqliteConnectionStringBuilder
         {
             DataSource = candidateDbPath,
-            Mode = SqliteOpenMode.ReadOnly,
+            Mode = SqliteOpenMode.ReadWrite,
             Pooling = false
         };
 

@@ -18,7 +18,7 @@ internal static class PaymentAllocationReallocator
         WHERE pb."IsDeleted" = 0
           AND pb."CustomerId" = @customerId
           AND pb."Amount" > COALESCE((SELECT SUM(pa."AllocatedAmount") FROM "PaymentAllocations" pa WHERE pa."PaymentBondId" = pb."id" AND pa."IsDeleted" = 0), 0)
-        ORDER BY pb."IssueDate" ASC;
+        ORDER BY pb."IssueDate" ASC, pb."BondNumber" ASC;
         """;
 
     // استعلام جلب الفواتير النشطة للعميل غير المسدّدة بالكامل (الأقدم أولًا).
@@ -30,7 +30,7 @@ internal static class PaymentAllocationReallocator
         WHERE i."IsDeleted" = 0
           AND i."CustomerId" = @customerId
           AND i."Total" > COALESCE((SELECT SUM(pa."AllocatedAmount") FROM "PaymentAllocations" pa WHERE pa."InvoiceId" = i."id" AND pa."IsDeleted" = 0), 0)
-        ORDER BY i."IssueDate" ASC;
+        ORDER BY i."IssueDate" ASC, i."InvoiceNumber" ASC;
         """;
 
     // استعلام زيادة مبلغ توزيع نشط قائم بين نفس السند ونفس الفاتورة (لمنع التكرار).

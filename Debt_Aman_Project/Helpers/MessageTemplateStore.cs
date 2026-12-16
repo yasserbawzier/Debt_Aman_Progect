@@ -23,26 +23,46 @@ public static class MessageTemplateStore
     public const string CustomerTemplateKey = "template_customer";
 
     /// <summary>
-    /// يجلب قالب رسالة سند القبض المحفوظ (أو الافتراضي).
+    /// يجلب قالب رسالة سند القبض المحفوظ (ويرقّي القالب القديم ذا السطر الواحد تلقائيًا إلى القالب المرتب).
     /// </summary>
     public static string GetReceiptTemplate()
     {
-        return Preferences.Default.Get(ReceiptTemplateKey, MessageTemplateService.DefaultReceiptTemplate);
+        return GetUpgradedTemplate(
+            ReceiptTemplateKey,
+            MessageTemplateService.DefaultReceiptTemplate,
+            MessageTemplateService.LegacySingleLineReceiptTemplate);
     }
 
     /// <summary>
-    /// يجلب قالب رسالة الفاتورة المحفوظ (أو الافتراضي).
+    /// يجلب قالب رسالة الفاتورة المحفوظ (ويرقّي القالب القديم ذا السطر الواحد تلقائيًا إلى القالب المرتب).
     /// </summary>
     public static string GetInvoiceTemplate()
     {
-        return Preferences.Default.Get(InvoiceTemplateKey, MessageTemplateService.DefaultInvoiceTemplate);
+        return GetUpgradedTemplate(
+            InvoiceTemplateKey,
+            MessageTemplateService.DefaultInvoiceTemplate,
+            MessageTemplateService.LegacySingleLineInvoiceTemplate);
     }
 
     /// <summary>
-    /// يجلب قالب رسالة تفاصيل العميل المحفوظ (أو الافتراضي).
+    /// يجلب قالب رسالة تفاصيل العميل المحفوظ (ويرقّي القالب القديم ذا السطر الواحد تلقائيًا إلى القالب المرتب).
     /// </summary>
     public static string GetCustomerTemplate()
     {
-        return Preferences.Default.Get(CustomerTemplateKey, MessageTemplateService.DefaultCustomerTemplate);
+        return GetUpgradedTemplate(
+            CustomerTemplateKey,
+            MessageTemplateService.DefaultCustomerTemplate,
+            MessageTemplateService.LegacySingleLineCustomerTemplate);
+    }
+
+    /// <summary>
+    /// يقرأ القالب من Preferences ويرقّي القالب الافتراضي القديم ذي السطر الواحد مع الحفاظ على أي قالب مخصص كتبه التاجر.
+    /// </summary>
+    private static string GetUpgradedTemplate(string key, string currentDefault, string legacyDefault)
+    {
+        string saved = Preferences.Default.Get(key, currentDefault);
+        return string.Equals(saved.Trim(), legacyDefault, StringComparison.Ordinal)
+            ? currentDefault
+            : saved;
     }
 }

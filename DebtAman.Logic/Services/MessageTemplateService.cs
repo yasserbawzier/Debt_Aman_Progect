@@ -20,21 +20,53 @@ public class MessageTemplateService
     private const string AppSupportWhatsAppUrl = "https://wa.me/967736664065";
 
     /// <summary>
-    /// القالب الافتراضي لرسالة سند القبض بالريال اليمني.
+    /// القالب الافتراضي لرسالة سند القبض بالريال اليمني (منسّق بأسطر مرتبة وواضحة للواتساب والرسائل).
     /// </summary>
     public const string DefaultReceiptTemplate =
+        "شكراً لك {اسم_العميل}،\n" +
+        "تم استلام دفعة مالية لحسابكم في {اسم_المتجر}:\n\n" +
+        "• رقم السند: {رقم_السند}\n" +
+        "• المبلغ المستلم: {المبلغ} ر.ي\n" +
+        "• التاريخ: {التاريخ}";
+
+    /// <summary>
+    /// النسخة القديمة ذات السطر الواحد من القالب الافتراضي لسند القبض، لترقيتها تلقائيًا إذا كانت محفوظة مسبقًا.
+    /// </summary>
+    public const string LegacySingleLineReceiptTemplate =
         "شكراً لك {اسم_العميل}، تم استلام دفعة بموجب سند قبض رقم {رقم_السند} بمبلغ {المبلغ} ر.ي بتاريخ {التاريخ}. مع تحيات {اسم_المتجر}.";
 
     /// <summary>
-    /// القالب الافتراضي لرسالة الفاتورة بالريال اليمني.
+    /// القالب الافتراضي لرسالة الفاتورة بالريال اليمني (منسّق بأسطر مرتبة وواضحة للواتساب).
     /// </summary>
     public const string DefaultInvoiceTemplate =
+        "مرحباً {اسم_العميل}،\n" +
+        "تم إصدار فاتورة جديدة من {اسم_المتجر}:\n\n" +
+        "• رقم الفاتورة: {رقم_الفاتورة}\n" +
+        "• التاريخ: {التاريخ}\n" +
+        "• الإجمالي: {الإجمالي} ر.ي\n" +
+        "• المدفوع: {المدفوع} ر.ي\n" +
+        "• المتبقي: {المتبقي} ر.ي";
+
+    /// <summary>
+    /// النسخة القديمة ذات السطر الواحد من القالب الافتراضي للفاتورة، لترقيتها تلقائيًا إذا كانت محفوظة مسبقًا.
+    /// </summary>
+    public const string LegacySingleLineInvoiceTemplate =
         "مرحباً {اسم_العميل}، تم إصدار فاتورة رقم {رقم_الفاتورة} بتاريخ {التاريخ} بإجمالي {الإجمالي} ر.ي (المدفوع: {المدفوع} ر.ي | المتبقي: {المتبقي} ر.ي). {اسم_المتجر}.";
 
     /// <summary>
-    /// القالب الافتراضي لرسالة تفاصيل رصيد العميل بالريال اليمني.
+    /// القالب الافتراضي لرسالة تفاصيل رصيد العميل بالريال اليمني (منسّق بأسطر مرتبة وواضحة للواتساب والرسائل).
     /// </summary>
     public const string DefaultCustomerTemplate =
+        "مرحباً {اسم_العميل}،\n" +
+        "نود تذكيركم بحالة حسابكم لدى {اسم_المتجر}:\n\n" +
+        "• الحالة: {حالة_الرصيد}\n" +
+        "• المبلغ: {الرصيد} ر.ي\n\n" +
+        "شكراً لتعاملكم معنا.";
+
+    /// <summary>
+    /// النسخة القديمة ذات السطر الواحد من القالب الافتراضي لتفاصيل العميل، لترقيتها تلقائيًا إذا كانت محفوظة مسبقًا.
+    /// </summary>
+    public const string LegacySingleLineCustomerTemplate =
         "مرحباً {اسم_العميل}، كيف حالك؟ معك {اسم_المتجر}، {حالة_الرصيد} {الرصيد} ر.ي. شكراً لتعاملكم معنا.";
 
     /// <summary>
@@ -80,17 +112,64 @@ public class MessageTemplateService
     }
 
     /// <summary>
-    /// يكوّن رسالة الفاتورة النهائية باستبدال متغيرات القالب المحفوظ وإلحاق جدول الأصناف للفواتير التفصيلية.
+    /// يكوّن رسالة الفاتورة النهائية (السريعة أو التفصيلية):
+    /// في الفاتورة التفصيلية يضع الأصناف أولًا (اسم الصنف ثم سطر العملية) يليها الإجمالي والمدفوع والمتبقي.
     /// </summary>
     public string FormatInvoiceMessage(string? customTemplate, TransactionItem invoice, List<InvoiceItem>? items, string storeName)
     {
-        // نستخدم القالب المحفوظ من الإعدادات أو الافتراضي إذا كان فارغًا.
-        string template = string.IsNullOrWhiteSpace(customTemplate) ? DefaultInvoiceTemplate : customTemplate.Trim();
         string safeStore = GetSafeStoreName(storeName);
         string dateText = ExtractDateOnly(invoice.IssueDate);
         decimal remaining = Math.Max(0m, invoice.Amount - invoice.SettledAmount);
+        bool isUsingDefaultTemplate = string.IsNullOrWhiteSpace(customTemplate)
+            || string.Equals(customTemplate.Trim(), DefaultInvoiceTemplate, StringComparison.Ordinal);
 
-        // نستبدل جميع المتغيرات المدعومة بقيم الفاتورة الفعلية.
+        string message = items is { Count: > 0 } && isUsingDefaultTemplate
+            ? BuildDefaultDetailedInvoiceMessage(invoice, items, safeStore, dateText, remaining)
+            : BuildCustomOrQuickInvoiceMessage(customTemplate, invoice, items, safeStore, dateText, remaining);
+
+        // نضيف الملاحظة في سطر مستقل إن وُجدت.
+        if (!string.IsNullOrWhiteSpace(invoice.Notes))
+        {
+            message += $"{Environment.NewLine}{Environment.NewLine}ملاحظة: {invoice.Notes.Trim()}";
+        }
+
+        return message;
+    }
+
+    private static string BuildDefaultDetailedInvoiceMessage(
+        TransactionItem invoice,
+        List<InvoiceItem> items,
+        string safeStore,
+        string dateText,
+        decimal remaining)
+    {
+        var lines = new List<string>
+        {
+            $"مرحباً {invoice.CustomerName}،",
+            $"تم إصدار فاتورة تفصيلية من {safeStore}:",
+            string.Empty,
+            $"• رقم الفاتورة: #INV-{invoice.Number}",
+            $"• التاريخ: {dateText}",
+            BuildItemsSection(items),
+            string.Empty,
+            "الملخص المالي:",
+            $"• الإجمالي: {invoice.Amount:N0} ر.ي",
+            $"• المدفوع: {invoice.SettledAmount:N0} ر.ي",
+            $"• المتبقي: {remaining:N0} ر.ي"
+        };
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string BuildCustomOrQuickInvoiceMessage(
+        string? customTemplate,
+        TransactionItem invoice,
+        List<InvoiceItem>? items,
+        string safeStore,
+        string dateText,
+        decimal remaining)
+    {
+        string template = string.IsNullOrWhiteSpace(customTemplate) ? DefaultInvoiceTemplate : customTemplate.Trim();
         string message = template
             .Replace("{اسم_العميل}", invoice.CustomerName)
             .Replace("{رقم_الفاتورة}", $"#INV-{invoice.Number}")
@@ -100,16 +179,9 @@ public class MessageTemplateService
             .Replace("{التاريخ}", dateText)
             .Replace("{اسم_المتجر}", safeStore);
 
-        // إذا كانت الفاتورة تفصيلية نلحق قائمة الأصناف أسفل الرسالة.
         if (items is { Count: > 0 })
         {
             message += BuildItemsSection(items);
-        }
-
-        // نضيف الملاحظة إن وُجدت.
-        if (!string.IsNullOrWhiteSpace(invoice.Notes))
-        {
-            message += $"{Environment.NewLine}ملاحظة: {invoice.Notes.Trim()}";
         }
 
         return message;
@@ -153,7 +225,7 @@ public class MessageTemplateService
     }
 
     /// <summary>
-    /// يبني سطور قائمة الأصناف للفاتورة التفصيلية.
+    /// يبني قائمة الأصناف للفاتورة التفصيلية: اسم المنتج في سطر، وتحته الكمية × السعر = الإجمالي.
     /// </summary>
     private static string BuildItemsSection(List<InvoiceItem> items)
     {
@@ -161,7 +233,8 @@ public class MessageTemplateService
         foreach (InvoiceItem item in items)
         {
             decimal lineTotal = Math.Round(item.Quantity * item.UnitPrice, 0, MidpointRounding.AwayFromZero);
-            lines.Add($"- {item.ItemName} ({item.Quantity:0.##} × {item.UnitPrice:N0} = {lineTotal:N0} ر.ي)");
+            lines.Add($"• {item.ItemName}");
+            lines.Add($"  {item.Quantity:0.##} × {item.UnitPrice:N0} = {lineTotal:N0} ر.ي");
         }
 
         return string.Join(Environment.NewLine, lines);

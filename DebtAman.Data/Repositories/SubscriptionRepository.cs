@@ -101,10 +101,9 @@ public class SubscriptionRepository
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
 
-        // إذا كان الاشتراك الجديد نشطًا نعطّل الاشتراكات النشطة السابقة أولًا.
-        if (subscription.IsActive)
+        // نعطّل أي اشتراكات نشطة سابقة دائمًا قبل إدراج الحالة الجديدة (سواء كانت تفعيلًا أو إيقافًا/انتهاءً).
+        await using (var deactivateCommand = connection.CreateCommand())
         {
-            await using var deactivateCommand = connection.CreateCommand();
             deactivateCommand.Transaction = transaction;
             deactivateCommand.CommandText = DeactivateAllSubscriptionsSql;
             await deactivateCommand.ExecuteNonQueryAsync();

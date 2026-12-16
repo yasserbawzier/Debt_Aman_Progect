@@ -427,35 +427,31 @@
                                    FontSize="13"
                                    TextColor="{StaticResource LightPrimary}" />
 
-                            <!-- أزرار المتغيرات القابلة للضغط (تُدرج مباشرة داخل نص القالب) -->
-                            <VerticalStackLayout Spacing="4">
-                                <Label Text="اضغط على أي كلمة جاهزة لإضافتها في الرسالة:"
-                                       FontFamily="CairoRegular"
-                                       FontSize="11"
-                                       TextColor="{StaticResource LightOnSurfaceVariant}" />
-                                <FlexLayout x:Name="VariableChipsContainer"
-                                            Wrap="Wrap"
-                                            Direction="Row"
-                                            AlignItems="Start"
-                                            JustifyContent="Start" />
-                            </VerticalStackLayout>
-
-                            <!-- حقل نص القالب -->
+                            <!-- معاينة نص القالب (الضغط عليها يفتح محررًا واسعًا مريحًا للتعديل) -->
                             <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
                                     Stroke="{StaticResource LightOutlineVariant}"
                                     StrokeThickness="1"
                                     StrokeShape="RoundRectangle 12"
-                                    Padding="10,8">
-                                <Editor x:Name="TemplateEditor"
-                                        HeightRequest="96"
-                                        FontFamily="CairoRegular"
-                                        FontSize="13"
-                                        TextColor="{StaticResource LightOnSurface}"
-                                        BackgroundColor="Transparent"
-                                        AutoSize="Disabled" />
+                                    Padding="12,10">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnOpenTemplateEditorTapped" />
+                                </Border.GestureRecognizers>
+                                <VerticalStackLayout Spacing="6">
+                                    <Label x:Name="TemplatePreviewLabel"
+                                           FontFamily="CairoRegular"
+                                           FontSize="13"
+                                           LineHeight="1.5"
+                                           MaxLines="5"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{StaticResource LightOnSurface}" />
+                                    <Label Text="اضغط هنا لتعديل القالب في نافذة واسعة..."
+                                           FontFamily="CairoSemiBold"
+                                           FontSize="11.5"
+                                           TextColor="{StaticResource BrandTeal}" />
+                                </VerticalStackLayout>
                             </Border>
 
-                            <!-- زرا حفظ القالب واستعادة الافتراضي -->
+                            <!-- زرا التعديل السريع واستعادة الافتراضي -->
                             <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                                 <Border Grid.Column="0"
                                         BackgroundColor="{StaticResource SuccessGreenContainer}"
@@ -464,11 +460,11 @@
                                         StrokeShape="RoundRectangle 12"
                                         HeightRequest="42">
                                     <Border.GestureRecognizers>
-                                        <TapGestureRecognizer Tapped="OnSaveTemplateTapped" />
+                                        <TapGestureRecognizer Tapped="OnOpenTemplateEditorTapped" />
                                     </Border.GestureRecognizers>
                                     <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
                                         <Path x:Name="SaveTemplateIconPath" WidthRequest="15" HeightRequest="15" Fill="{StaticResource SuccessGreenOnContainer}" Aspect="Uniform" VerticalOptions="Center" />
-                                        <Label Text="حفظ القالب" FontFamily="CairoBold" FontSize="12" TextColor="{StaticResource SuccessGreenOnContainer}" VerticalOptions="Center" />
+                                        <Label Text="تعديل القالب" FontFamily="CairoBold" FontSize="12" TextColor="{StaticResource SuccessGreenOnContainer}" VerticalOptions="Center" />
                                     </HorizontalStackLayout>
                                 </Border>
 
@@ -700,6 +696,112 @@
                                HorizontalOptions="Center"
                                VerticalOptions="Center" />
                     </Border>
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!-- 7. نافذة تعديل قالب الرسالة بحجم واسع ومريح -->
+        <Grid x:Name="TemplateEditorOverlay"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              IsVisible="False"
+              BackgroundColor="#80000000"
+              Padding="16">
+            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 20"
+                    Padding="18"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Fill"
+                    MaximumWidthRequest="440">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <Label x:Name="PopupTemplateTitleLabel"
+                               Grid.Column="0"
+                               FontFamily="CairoBold"
+                               FontSize="16"
+                               TextColor="{StaticResource BrandNavy}"
+                               VerticalOptions="Center" />
+                        <Border Grid.Column="1"
+                                WidthRequest="34"
+                                HeightRequest="34"
+                                StrokeShape="RoundRectangle 17"
+                                StrokeThickness="0"
+                                BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                VerticalOptions="Center">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnCloseTemplateEditorTapped" />
+                            </Border.GestureRecognizers>
+                            <Label Text="✕"
+                                   FontFamily="CairoBold"
+                                   FontSize="15"
+                                   TextColor="{StaticResource LightOnSurface}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="اضغط على أي كلمة جاهزة لإضافتها مكان المؤشر:"
+                               FontFamily="CairoRegular"
+                               FontSize="11.5"
+                               TextColor="{StaticResource LightOnSurfaceVariant}" />
+                        <FlexLayout x:Name="VariableChipsContainer"
+                                    Wrap="Wrap"
+                                    Direction="Row"
+                                    AlignItems="Start"
+                                    JustifyContent="Start" />
+                    </VerticalStackLayout>
+
+                    <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="12,10">
+                        <Editor x:Name="TemplateEditor"
+                                HeightRequest="220"
+                                FontFamily="CairoRegular"
+                                FontSize="14"
+                                TextColor="{StaticResource LightOnSurface}"
+                                BackgroundColor="Transparent"
+                                AutoSize="Disabled" />
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <Border Grid.Column="0"
+                                BackgroundColor="{StaticResource BrandNavy}"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 12"
+                                HeightRequest="44">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnSaveTemplateTapped" />
+                            </Border.GestureRecognizers>
+                            <Label Text="حفظ القالب"
+                                   FontFamily="CairoBold"
+                                   FontSize="13.5"
+                                   TextColor="{StaticResource White}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center" />
+                        </Border>
+
+                        <Border Grid.Column="1"
+                                BackgroundColor="{StaticResource LightSurface}"
+                                Stroke="{StaticResource LightOutlineVariant}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 12"
+                                HeightRequest="44">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnResetTemplateTapped" />
+                            </Border.GestureRecognizers>
+                            <Label Text="النص الأصلي"
+                                   FontFamily="CairoSemiBold"
+                                   FontSize="13"
+                                   TextColor="{StaticResource LightOnSurfaceVariant}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
         </Grid>

@@ -30,6 +30,10 @@ public partial class AddEditCustomerControl : ContentView
     // العميل الجاري تعديله حاليًا (يكون null في حالة إضافة عميل جديد).
     private Customer? _editingCustomer;
 
+    // حارس يمنع تكرار الحفظ عند الضغط السريع مرتين على زر الحفظ أو مفتاح Enter.
+    private bool _isSaving;
+    private const double BusyOpacity = 0.6;
+
     /// <summary>
     /// الوضع الحالي للكنترول (Add للإضافة أو Edit للتعديل).
     /// </summary>
@@ -56,6 +60,9 @@ public partial class AddEditCustomerControl : ContentView
         // نرسم الأيقونات من قاموس الأيقونات الموحّد.
         InitializeIcons();
         PopupLayoutHelper.AttachAdaptiveScrollHeight(this, BodyScrollView, hasFooterButton: true);
+
+        // نفعّل تنسيق فواصل الآلاف على حقل سقف الدين فقط (بدون رقم الجوال).
+        EntryDigitFormattingHelper.AttachAmountFormatting(CreditLimitEntry);
     }
 
     /// <summary>
@@ -76,9 +83,11 @@ public partial class AddEditCustomerControl : ContentView
     /// <param name="customerToEdit">بيانات العميل المراد تعديله، أو null لإضافة عميل جديد.</param>
     public void Load(CustomerService customerService, Customer? customerToEdit = null)
     {
-        // نحفظ خدمة العملاء والعميل المراد تعديله ونخفي أي خطأ سابق.
+        // نحفظ خدمة العملاء والعميل المراد تعديله ونعيد حالة الحارس ونخفي أي خطأ سابق.
         _customerService = customerService;
         _editingCustomer = customerToEdit;
+        _isSaving = false;
+        SaveButtonBorder.Opacity = 1;
         ErrorLabel.Text = string.Empty;
         ErrorLabel.IsVisible = false;
 
@@ -102,6 +111,12 @@ public partial class AddEditCustomerControl : ContentView
     /// <returns>true إذا نجح الحفظ، وfalse إذا فشل التحقق أو حدث خطأ.</returns>
     public async Task<bool> SaveAsync()
     {
+        // نمنع تكرار الحفظ عند الضغط السريع مرتين (Double-Tap).
+        if (_isSaving)
+        {
+            return false;
+        }
+
         // نخفي رسالة الخطأ السابقة قبل محاولة الحفظ الجديدة.
         ErrorLabel.IsVisible = false;
 
@@ -119,9 +134,19 @@ public partial class AddEditCustomerControl : ContentView
             return false;
         }
 
-        // نجهّز كائن العميل من مدخلات المستخدم ثم ننفّذ الإضافة أو التعديل حسب Mode.
-        Customer customer = BuildCustomerFromInputs(creditLimit);
-        return await ExecuteSaveAsync(customer);
+        _isSaving = true;
+        SaveButtonBorder.Opacity = BusyOpacity;
+        try
+        {
+            // نجهّز كائن العميل من مدخلات المستخدم ثم ننفّذ الإضافة أو التعديل حسب Mode.
+            Customer customer = BuildCustomerFromInputs(creditLimit);
+            return await ExecuteSaveAsync(customer);
+        }
+        finally
+        {
+            SaveButtonBorder.Opacity = 1;
+            _isSaving = false;
+        }
     }
 
     /// <summary>
@@ -201,7 +226,9 @@ public partial class AddEditCustomerControl : ContentView
         HeroIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Edit");
         NameEntry.Text = customer.Name;
         PhoneEntry.Text = customer.Phone ?? string.Empty;
-        CreditLimitEntry.Text = customer.CreditLimit > 0m ? customer.CreditLimit.ToString("0", CultureInfo.InvariantCulture) : string.Empty;
+        CreditLimitEntry.Text = customer.CreditLimit > 0m
+            ? DigitNormalizer.FormatAmountWithCommas(customer.CreditLimit.ToString("0", CultureInfo.InvariantCulture))
+            : string.Empty;
     }
 
     /// <summary>
@@ -227,7 +254,7 @@ public partial class AddEditCustomerControl : ContentView
     }
 
     /// <summary>
-    /// يحوّل الأرقام العربية المكتوبة في حقول الأرقام إلى أرقام إنجليزية لحظيًا.
+    /// يحوّل الأرقام العربية المكتوبة في حقل رقم الجوال إلى أرقام إنجليزية لحظيًا بدون فواصل.
     /// </summary>
     private void OnNumericEntryTextChanged(object? sender, TextChangedEventArgs e)
     {
@@ -239,8 +266,7 @@ public partial class AddEditCustomerControl : ContentView
         string normalized = DigitNormalizer.NormalizeToEnglishDigits(e.NewTextValue);
         if (normalized != e.NewTextValue)
         {
-            entry.Text = normalized;
-            entry.CursorPosition = normalized.Length;
+            EntryDigitFormattingHelper.DeferSanitizedTextUpdate(entry, normalized);
         }
     }
 
@@ -273,17 +299,27 @@ public partial class AddEditCustomerControl : ContentView
             return true;
         }
 
-        return decimal.TryParse(rawText, NumberStyles.Number, CultureInfo.InvariantCulture, out creditLimit);
+        return DigitNormalizer.TryParseAmount(rawText, out creditLimit);
     }
 
     private void OnCloseTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSaving)
+        {
+            return;
+        }
+
         KeyboardHelper.HideKeyboard(NameEntry, PhoneEntry, CreditLimitEntry);
         Cancelled?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnBackdropTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSaving)
+        {
+            return;
+        }
+
         KeyboardHelper.HideKeyboard(NameEntry, PhoneEntry, CreditLimitEntry);
         Cancelled?.Invoke(this, EventArgs.Empty);
     }

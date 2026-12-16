@@ -1,4 +1,3 @@
-using System.Globalization;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
 using DebtAman.Logic.Helpers;
@@ -12,9 +11,11 @@ namespace Debt_Aman_Project.Controls;
 /// </summary>
 public partial class AddPaymentBondControl : ContentView
 {
-    // خدمة سندات القبض من طبقة المنطق والعميل المختار حاليًا.
+    // خدمة سندات القبض من طبقة المنطق والعميل المختار حاليًا وحارس منع تكرار الحفظ.
     private PaymentBondService? _paymentBondService;
     private Customer? _customer;
+    private bool _isSaving;
+    private const double BusyOpacity = 0.6;
 
     /// <summary>
     /// حدث يُطلق بعد نجاح حفظ سند القبض وتوزيعه في قاعدة البيانات.
@@ -34,6 +35,9 @@ public partial class AddPaymentBondControl : ContentView
         InitializeComponent();
         InitializeIcons();
         PopupLayoutHelper.AttachAdaptiveScrollHeight(this, BodyScrollView, hasFooterButton: true);
+
+        // نفعّل تنسيق فواصل الآلاف على حقل قيمة السند.
+        EntryDigitFormattingHelper.AttachAmountFormatting(AmountEntry);
     }
 
     /// <summary>
@@ -45,6 +49,8 @@ public partial class AddPaymentBondControl : ContentView
     {
         _paymentBondService = paymentBondService;
         _customer = customer;
+        _isSaving = false;
+        SaveButtonBorder.Opacity = 1;
         CustomerNameLabel.Text = customer.Name;
 
         // نفرّغ الحقول ونخفي أي رسالة خطأ سابقة.
@@ -62,6 +68,12 @@ public partial class AddPaymentBondControl : ContentView
     /// </summary>
     public async Task<bool> SaveAsync()
     {
+        // نمنع تكرار تسجيل السند عند الضغط السريع مرتين (Double-Tap).
+        if (_isSaving)
+        {
+            return false;
+        }
+
         ErrorLabel.IsVisible = false;
 
         if (_paymentBondService is null || _customer is null)
@@ -70,22 +82,31 @@ public partial class AddPaymentBondControl : ContentView
             return false;
         }
 
-        string normalized = DigitNormalizer.NormalizeToEnglishDigits((AmountEntry.Text ?? string.Empty).Trim());
-        if (!decimal.TryParse(normalized, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal amount) || amount <= 0m)
+        if (!DigitNormalizer.TryParseAmount(AmountEntry.Text, out decimal amount) || amount <= 0m)
         {
             ShowError("يرجى إدخال قيمة سند صحيحة أكبر من صفر.");
             AmountEntry.Focus();
             return false;
         }
 
-        var bond = new PaymentBond
+        _isSaving = true;
+        SaveButtonBorder.Opacity = BusyOpacity;
+        try
         {
-            CustomerId = _customer.Id,
-            Amount = amount,
-            Notes = NotesEntry.Text
-        };
+            var bond = new PaymentBond
+            {
+                CustomerId = _customer.Id,
+                Amount = amount,
+                Notes = NotesEntry.Text
+            };
 
-        return await ExecuteSaveAsync(bond);
+            return await ExecuteSaveAsync(bond);
+        }
+        finally
+        {
+            SaveButtonBorder.Opacity = 1;
+            _isSaving = false;
+        }
     }
 
     /// <summary>
@@ -128,26 +149,6 @@ public partial class AddPaymentBondControl : ContentView
         SaveIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
     }
 
-    /// <summary>
-    /// يمنع إدخال الأحرف في حقل قيمة السند ويحوّل الأرقام العربية لإنجليزية لحظيًا.
-    /// </summary>
-    private void OnAmountTextChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (sender is not Entry entry || string.IsNullOrEmpty(e.NewTextValue))
-        {
-            return;
-        }
-
-        string normalized = DigitNormalizer.NormalizeToEnglishDigits(e.NewTextValue);
-        string digitsOnly = new string(normalized.Where(char.IsDigit).ToArray());
-
-        if (digitsOnly != e.NewTextValue)
-        {
-            entry.Text = digitsOnly;
-            entry.CursorPosition = digitsOnly.Length;
-        }
-    }
-
     private void OnAmountCompleted(object? sender, EventArgs e) => NotesEntry.Focus();
 
     private async void OnNotesCompleted(object? sender, EventArgs e) => await SaveAsync();
@@ -156,12 +157,22 @@ public partial class AddPaymentBondControl : ContentView
 
     private void OnCloseTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSaving)
+        {
+            return;
+        }
+
         KeyboardHelper.HideKeyboard(AmountEntry, NotesEntry);
         Cancelled?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnBackdropTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSaving)
+        {
+            return;
+        }
+
         KeyboardHelper.HideKeyboard(AmountEntry, NotesEntry);
         Cancelled?.Invoke(this, EventArgs.Empty);
     }

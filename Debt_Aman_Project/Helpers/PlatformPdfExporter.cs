@@ -153,9 +153,50 @@ public static class PlatformPdfExporter
     /// </summary>
     private static async Task ExportOnAndroidAsync(string htmlContent, string outputFilePath)
     {
-        using var pdfDocument = new Android.Graphics.Pdf.PdfDocument();
-        await LoadAndAppendHtmlBatchAsync(htmlContent, pdfDocument, RenderScale, FontSettleDelayMs, 1, CancellationToken.None);
-        await WritePdfDocumentAsync(pdfDocument, outputFilePath, CancellationToken.None);
+        using var pdfHandle = new SafePdfDocumentHandle();
+        await LoadAndAppendHtmlBatchAsync(htmlContent, pdfHandle, RenderScale, FontSettleDelayMs, 1, CancellationToken.None);
+        await WritePdfDocumentSafeAsync(pdfHandle, outputFilePath, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// غلاف تزامن يحمي PdfDocument من التخلص منه (Dispose) أثناء رسم صفحة جارية عند ضغط زر «إلغاء».
+    /// </summary>
+    private sealed class SafePdfDocumentHandle : IDisposable
+    {
+        private readonly object _syncLock = new();
+        private readonly Android.Graphics.Pdf.PdfDocument _document = new();
+        private bool _isDisposed;
+
+        /// <summary>
+        /// ينفّذ عملية رسم أو كتابة على PdfDocument بأمان تحت القفل إذا لم يُحرر ولم يُلغَ الطلب.
+        /// </summary>
+        public T RunUnderLock<T>(CancellationToken cancellationToken, Func<Android.Graphics.Pdf.PdfDocument, T> action)
+        {
+            lock (_syncLock)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_isDisposed)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
+                return action(_document);
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_syncLock)
+            {
+                if (_isDisposed)
+                {
+                    return;
+                }
+
+                _isDisposed = true;
+                _document.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -167,7 +208,7 @@ public static class PlatformPdfExporter
         Action<int, int>? onBatchProgress,
         CancellationToken cancellationToken)
     {
-        using var pdfDocument = new Android.Graphics.Pdf.PdfDocument();
+        using var pdfHandle = new SafePdfDocumentHandle();
         int nextPageNumber = 1;
         int totalBatches = htmlBatches.Count;
 
@@ -180,7 +221,7 @@ public static class PlatformPdfExporter
 
             nextPageNumber = await LoadAndAppendHtmlBatchAsync(
                 htmlBatches[batchIndex],
-                pdfDocument,
+                pdfHandle,
                 BatchRenderScale,
                 BatchFontSettleDelayMs,
                 nextPageNumber,
@@ -188,24 +229,29 @@ public static class PlatformPdfExporter
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        await WritePdfDocumentAsync(pdfDocument, outputFilePath, cancellationToken);
+        await WritePdfDocumentSafeAsync(pdfHandle, outputFilePath, cancellationToken);
     }
 
     /// <summary>
-    /// يحمّل دفعة HTML واحدة في WebView ويرسم صفحاتها داخل PdfDocument ثم يحرر الذاكرة فورًا.
+    /// يحمّل دفعة HTML واحدة في WebView ويرسم صفحاتها داخل PdfDocument ثم يحرر الذاكرة فورًا حتى عند الإلغاء.
     /// </summary>
     private static async Task<int> LoadAndAppendHtmlBatchAsync(
         string htmlContent,
-        Android.Graphics.Pdf.PdfDocument pdfDocument,
+        SafePdfDocumentHandle pdfHandle,
         int renderScale,
         int settleDelayMs,
         int startPageNumber,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var tcs = new TaskCompletionSource<int>();
+        var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Android.Webkit.WebView? activeWebView = null;
 
-        using CancellationTokenRegistration cancelRegistration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+        await using CancellationTokenRegistration cancelRegistration = cancellationToken.Register(() =>
+        {
+            tcs.TrySetCanceled(cancellationToken);
+            MainThread.BeginInvokeOnMainThread(() => DestroyWebViewSafely(ref activeWebView));
+        });
 
         await MainThread.InvokeOnMainThreadAsync(() =>
         {
@@ -215,16 +261,45 @@ public static class PlatformPdfExporter
                 return;
             }
 
-            Android.Webkit.WebView webView = CreateHighDpiWebView(renderScale);
-            webView.SetWebViewClient(new PdfRenderWebViewClient(async loadedView =>
+            activeWebView = CreateHighDpiWebView(renderScale);
+            activeWebView.SetWebViewClient(new PdfRenderWebViewClient(async loadedView =>
             {
-                await RenderLoadedBatchAsync(loadedView, pdfDocument, renderScale, settleDelayMs, startPageNumber, tcs, cancellationToken);
+                await RenderLoadedBatchAsync(loadedView, pdfHandle, renderScale, settleDelayMs, startPageNumber, tcs, cancellationToken);
             }));
 
-            webView.LoadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null);
+            activeWebView.LoadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null);
         });
 
         return await tcs.Task;
+    }
+
+    /// <summary>
+    /// يوقف تحميل WebView ويحرره بأمان على خيط الواجهة لمنع تسريب الذاكرة عند الإلغاء أو الخطأ.
+    /// </summary>
+    private static void DestroyWebViewSafely(ref Android.Webkit.WebView? webView)
+    {
+        Android.Webkit.WebView? viewToDestroy = Interlocked.Exchange(ref webView, null);
+        if (viewToDestroy is null)
+        {
+            return;
+        }
+
+        DestroyWebViewInstanceSafely(viewToDestroy);
+    }
+
+    private static void DestroyWebViewInstanceSafely(Android.Webkit.WebView webView)
+    {
+        try
+        {
+            webView.StopLoading();
+            webView.SetWebViewClient(null!);
+            webView.Destroy();
+            webView.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // تم تحرير WebView مسبقًا عند الإلغاء.
+        }
     }
 
     /// <summary>
@@ -248,11 +323,11 @@ public static class PlatformPdfExporter
     }
 
     /// <summary>
-    /// ينتظر استقرار الخطوط بعد اكتمال تحميل الدفعة ثم يرسم صفحاتها ويحرر موارد WebView.
+    /// ينتظر استقرار الخطوط بعد اكتمال تحميل الدفعة ثم يرسم صفحاتها تحت قفل PdfDocument ويحرر موارد WebView.
     /// </summary>
     private static async Task RenderLoadedBatchAsync(
         Android.Webkit.WebView loadedView,
-        Android.Graphics.Pdf.PdfDocument pdfDocument,
+        SafePdfDocumentHandle pdfHandle,
         int renderScale,
         int settleDelayMs,
         int startPageNumber,
@@ -268,35 +343,48 @@ public static class PlatformPdfExporter
             {
                 try
                 {
-                    if (!cancellationToken.IsCancellationRequested)
-                    {
-                        nextPageNumber = RenderWebViewPagesIntoDocument(loadedView, pdfDocument, renderScale, startPageNumber);
-                    }
+                    nextPageNumber = pdfHandle.RunUnderLock(
+                        cancellationToken,
+                        doc => RenderWebViewPagesIntoDocument(loadedView, doc, renderScale, startPageNumber));
                 }
                 finally
                 {
-                    loadedView.Destroy();
+                    DestroyWebViewInstanceSafely(loadedView);
                 }
             });
 
-            if (cancellationToken.IsCancellationRequested)
-            {
-                tcs.TrySetCanceled(cancellationToken);
-            }
-            else
-            {
-                tcs.TrySetResult(nextPageNumber);
-            }
+            tcs.TrySetResult(nextPageNumber);
         }
         catch (OperationCanceledException)
         {
-            await MainThread.InvokeOnMainThreadAsync(loadedView.Destroy);
+            await MainThread.InvokeOnMainThreadAsync(() => DestroyWebViewInstanceSafely(loadedView));
             tcs.TrySetCanceled(cancellationToken);
         }
         catch (Exception ex)
         {
+            await MainThread.InvokeOnMainThreadAsync(() => DestroyWebViewInstanceSafely(loadedView));
             tcs.TrySetException(ex);
         }
+    }
+
+    /// <summary>
+    /// يكتب PdfDocument إلى القرص بأمان تحت قفل التزامن على خيط خلفي.
+    /// </summary>
+    private static Task WritePdfDocumentSafeAsync(
+        SafePdfDocumentHandle pdfHandle,
+        string outputFilePath,
+        CancellationToken cancellationToken)
+    {
+        return Task.Run(() =>
+        {
+            pdfHandle.RunUnderLock(cancellationToken, doc =>
+            {
+                using FileStream outputStream = File.Create(outputFilePath);
+                doc.WriteTo(outputStream);
+                outputStream.Flush();
+                return true;
+            });
+        }, cancellationToken);
     }
 
     /// <summary>

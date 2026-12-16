@@ -92,7 +92,7 @@ public partial class ForgotPasswordControl : ContentView
 
         if (StorePhoneEntry.Text != digitsOnly)
         {
-            StorePhoneEntry.Text = digitsOnly;
+            EntryDigitFormattingHelper.DeferSanitizedTextUpdate(StorePhoneEntry, digitsOnly);
         }
     }
 

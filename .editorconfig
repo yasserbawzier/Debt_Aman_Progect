@@ -1,0 +1,27 @@
+# إعدادات فحص الكود المركّزة لمشروع «أمان الديون»
+# نُبقي القواعد التي تصيد أخطاء حقيقية فقط (التقويم/الثقافة، async، تسريب الموارد) ونعطّل التنبيهات الشكلية المزعجة.
+
+root = true
+
+[*.cs]
+# تعطيل تنبيهات الأسلوب الشكلية غير المؤثرة في Meziantou.Analyzer
+dotnet_analyzer_diagnostic.category-Style.severity = none
+dotnet_analyzer_diagnostic.category-Design.severity = none
+dotnet_analyzer_diagnostic.category-Naming.severity = none
+dotnet_analyzer_diagnostic.category-Usage.severity = none
+dotnet_analyzer_diagnostic.category-Performance.severity = none
+dotnet_analyzer_diagnostic.category-Globalization.severity = none
+dotnet_analyzer_diagnostic.category-Security.severity = none
+
+# تفعيل القواعد الحقيقية المهمة فقط كتحذيرات (warning) لتنبيهنا فورًا أثناء البناء:
+# 1. قواعد الثقافة والتقويم (تمنع أخطاء التقويم الهجري ar-SA والأرقام العربية عند تحويل التواريخ والأرقام)
+dotnet_diagnostic.MA0011.severity = warning
+dotnet_diagnostic.MA0075.severity = warning
+
+# 2. قواعد async/await (تمنع تجاهل المهام غير المنتظرة وحظر الخيوط)
+dotnet_diagnostic.MA0042.severity = warning
+dotnet_diagnostic.MA0134.severity = warning
+
+# 3. قواعد الأمان والموارد (مع إيقاف MA0015 لأننا نتعمّد حذف paramName في Release Trimming على أندرويد)
+dotnet_diagnostic.MA0002.severity = warning
+dotnet_diagnostic.MA0015.severity = none

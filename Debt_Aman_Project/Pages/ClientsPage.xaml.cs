@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
@@ -39,6 +40,8 @@ public partial class ClientsPage : ContentPage
     private bool _hasMoreItems = true;
     private bool _isDatabaseReady;
     private int _reloadVersion;
+    private bool _isDeleting;
+    private bool _isOpeningStatement;
 
     // مراجع النوافذ المنبثقة المُنشأة عند الحاجة فقط (Lazy) لتخفيف شجرة الواجهة وتسريع التنقل.
     private CustomerDetailsControl? _customerDetailsOverlay;
@@ -148,11 +151,18 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async Task RefreshHeaderCountAsync()
     {
-        // نسأل طبقة المنطق عن العدد الإجمالي للعملاء المسجلين على خيط خلفي.
-        int totalCount = await Task.Run(() => _customerService.GetActiveCountAsync());
+        try
+        {
+            // نسأل طبقة المنطق عن العدد الإجمالي للعملاء المسجلين على خيط خلفي.
+            int totalCount = await Task.Run(() => _customerService.GetActiveCountAsync());
 
-        // نمرّر النص المنسّق إلى كنترول الرأس عبر Load.
-        HeaderControl.Load(PageTitle, $"{totalCount} عملاء مسجلين");
+            // نمرّر النص المنسّق إلى كنترول الرأس عبر Load.
+            HeaderControl.Load(PageTitle, $"{totalCount} عملاء مسجلين");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تحديث عداد العملاء: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -164,15 +174,23 @@ public partial class ClientsPage : ContentPage
         CustomerListFilter filter = _currentFilter;
         string searchQuery = _currentSearchQuery;
 
-        List<Customer> firstBatch = await Task.Run(() =>
-            _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize));
-
-        if (version != _reloadVersion)
+        try
         {
-            return;
-        }
+            List<Customer> firstBatch = await Task.Run(() =>
+                _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize));
 
-        ApplyFirstBatchSmart(firstBatch);
+            if (version != _reloadVersion)
+            {
+                return;
+            }
+
+            ApplyFirstBatchSmart(firstBatch);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر إعادة تحميل قائمة العملاء: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر تحديث قائمة العملاء. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
     }
 
     /// <summary>
@@ -266,6 +284,10 @@ public partial class ClientsPage : ContentPage
             // إذا رجعت دفعة أصغر من حجم الصفحة فهذا يعني وصولنا لآخر عميل.
             _hasMoreItems = batch.Count == PagingConstants.DefaultPageSize;
             _currentPage++;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تحميل الدفعة التالية من العملاء: {ex.Message}");
         }
         finally
         {
@@ -453,7 +475,15 @@ public partial class ClientsPage : ContentPage
             return;
         }
 
-        PhoneDialer.Default.Open(customer.Phone);
+        try
+        {
+            PhoneDialer.Default.Open(customer.Phone);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر فتح تطبيق الاتصال: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر فتح تطبيق الاتصال على هذا الجهاز.", "حسناً");
+        }
     }
 
     /// <summary>
@@ -532,19 +562,25 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async void OnDetailsDeleteClicked(object? sender, Customer customer)
     {
-        bool confirmed = await DisplayAlertAsync(
-            "تأكيد الحذف",
-            $"هل أنت متأكد من حذف العميل «{customer.Name}» مع جميع فواتيره وسنداته؟",
-            "حذف",
-            "إلغاء");
-
-        if (!confirmed)
+        if (_isDeleting)
         {
             return;
         }
 
+        _isDeleting = true;
         try
         {
+            bool confirmed = await DisplayAlertAsync(
+                "تأكيد الحذف",
+                $"هل أنت متأكد من حذف العميل «{customer.Name}» مع جميع فواتيره وسنداته؟",
+                "حذف",
+                "إلغاء");
+
+            if (!confirmed)
+            {
+                return;
+            }
+
             await _customerService.SoftDeleteAsync(customer.Id);
             if (_customerDetailsOverlay is not null)
             {
@@ -554,9 +590,14 @@ public partial class ClientsPage : ContentPage
             await RefreshHeaderCountAsync();
             await ReloadCustomersAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine($"تعذّر حذف العميل: {ex.Message}");
             await DisplayAlertAsync("تنبيه", "تعذّر حذف العميل. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            _isDeleting = false;
         }
     }
 
@@ -649,9 +690,27 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async void OnCardStatementClicked(object? sender, Customer customer)
     {
-        var statementPage = _serviceProvider.GetRequiredService<CustomerStatementPage>();
-        statementPage.Load(customer);
-        await Navigation.PushAsync(statementPage, false);
+        if (_isOpeningStatement)
+        {
+            return;
+        }
+
+        _isOpeningStatement = true;
+        try
+        {
+            var statementPage = _serviceProvider.GetRequiredService<CustomerStatementPage>();
+            statementPage.Load(customer);
+            await Navigation.PushAsync(statementPage, false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر فتح شاشة كشف حساب العميل: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر فتح كشف حساب العميل. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            _isOpeningStatement = false;
+        }
     }
 
     /// <summary>
@@ -659,7 +718,7 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//TransactionsPage", false);
+        await SafeUiHelper.GoToRouteSafeAsync("//TransactionsPage", false);
     }
 
     /// <summary>
@@ -769,6 +828,6 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     private async void OnSettingsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//SettingsPage", false);
+        await SafeUiHelper.GoToRouteSafeAsync("//SettingsPage", false);
     }
 }

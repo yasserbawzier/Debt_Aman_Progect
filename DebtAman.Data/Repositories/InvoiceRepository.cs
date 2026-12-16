@@ -205,7 +205,7 @@ public class InvoiceRepository
     }
 
     /// <summary>
-    /// يحفظ فاتورة سريعة بدون أصناف ويحدّث تاريخ آخر حركة للعميل داخل معاملة واحدة (Transaction).
+    /// يحفظ فاتورة سريعة بدون أصناف ويولّد رقمها التسلسلي ويحدّث آخر حركة للعميل داخل معاملة فورية واحدة (BEGIN IMMEDIATE).
     /// </summary>
     /// <param name="invoice">بيانات الفاتورة السريعة.</param>
     public async Task AddQuickAsync(Invoice invoice)
@@ -213,9 +213,14 @@ public class InvoiceRepository
         // نضمن أن علامة الفاتورة التفصيلية تكون false في الفاتورة السريعة.
         invoice.IsDetailed = false;
 
-        // نفتح اتصالًا ونبدأ معاملة واحدة لإضافة الفاتورة وتحديث آخر حركة للعميل معًا.
+        // نفتح اتصالًا ونبدأ معاملة كتابة فورية لمنع تداخل الأرقام التسلسلية والتوزيعات عند أي حفظ متزامن.
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+
+        if (invoice.InvoiceNumber <= 0)
+        {
+            invoice.InvoiceNumber = await GetNextInvoiceNumberInTransactionAsync(transaction);
+        }
 
         await InsertInvoiceRowAsync(connection, transaction, invoice);
         // إذا كان للعميل رصيد دائن غير موزّع من سندات سابقة، نوزّعه تلقائيًا على الفاتورة الجديدة.
@@ -227,7 +232,7 @@ public class InvoiceRepository
     }
 
     /// <summary>
-    /// يحفظ فاتورة تفصيلية مع أصنافها ويحدّث تاريخ آخر حركة للعميل داخل معاملة واحدة (Transaction).
+    /// يحفظ فاتورة تفصيلية مع أصنافها ويولّد رقمها التسلسلي ويحدّث آخر حركة للعميل داخل معاملة فورية واحدة (BEGIN IMMEDIATE).
     /// </summary>
     /// <param name="invoice">بيانات الفاتورة التفصيلية وبداخلها قائمة الأصناف.</param>
     public async Task AddDetailedAsync(Invoice invoice)
@@ -235,9 +240,14 @@ public class InvoiceRepository
         // نضمن أن علامة الفاتورة التفصيلية تكون true.
         invoice.IsDetailed = true;
 
-        // نفتح اتصالًا ونبدأ معاملة واحدة حتى تُحفظ الفاتورة وأصنافها وتحديث العميل ككتلة واحدة.
+        // نفتح اتصالًا ونبدأ معاملة كتابة فورية حتى تُحفظ الفاتورة وأصنافها ورقمها وتحديث العميل ككتلة واحدة.
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+
+        if (invoice.InvoiceNumber <= 0)
+        {
+            invoice.InvoiceNumber = await GetNextInvoiceNumberInTransactionAsync(transaction);
+        }
 
         // نضيف سجل رأس الفاتورة أولًا.
         await InsertInvoiceRowAsync(connection, transaction, invoice);
@@ -259,6 +269,20 @@ public class InvoiceRepository
 
         // نعتمد المعاملة لحفظ الفاتورة وجميع أصنافها نهائيًا.
         await transaction.CommitAsync();
+    }
+
+    /// <summary>
+    /// يجلب الرقم التسلسلي التالي للفاتورة داخل المعاملة الفورية المفتوحة لمنع أي تكرار في الأرقام.
+    /// </summary>
+    private static async Task<int> GetNextInvoiceNumberInTransactionAsync(SqliteTransaction transaction)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = SelectNextInvoiceNumberSql;
+        command.Parameters.AddWithValue("@seed", InitialInvoiceNumberSeed);
+
+        object? result = await command.ExecuteScalarAsync();
+        return Convert.ToInt32(result ?? (InitialInvoiceNumberSeed + 1));
     }
 
     /// <summary>

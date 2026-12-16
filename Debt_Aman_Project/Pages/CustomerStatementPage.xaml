@@ -315,7 +315,7 @@
                                         DeleteClicked="OnInvoiceDetailsDeleteClicked"
                                         Closed="OnInvoiceDetailsClosed" />
 
-        <!-- 6. كنترول مشاركة كشف الحساب PDF عبر واتساب بعد التصدير -->
+        <!-- 6. كنترول مشاركة كشف الحساب PDF (ملف واحد) عبر واتساب بعد التصدير -->
         <controls:StatementPdfReadyControl x:Name="PdfReadyOverlay"
                                            Grid.Row="0"
                                            Grid.RowSpan="3"
@@ -323,6 +323,140 @@
                                            ShareRequested="OnPdfShareRequested"
                                            ViewPdfRequested="OnPdfViewRequested"
                                            Dismissed="OnPdfOverlayDismissed" />
+
+        <!-- 7. نافذة عرض وتحميل ومشاركة ملفات كشف الحساب المتعددة (عند تجاوز 7 صفحات) -->
+        <Grid x:Name="MultiPartPdfOverlay"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              IsVisible="False"
+              BackgroundColor="#80000000"
+              Padding="20">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnMultiPartOverlayDismissed" />
+            </Grid.GestureRecognizers>
+
+            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 20"
+                    Padding="18"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Fill"
+                    MaximumWidthRequest="420">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <VerticalStackLayout Grid.Column="0" Spacing="2">
+                            <Label Text="ملفات كشف الحساب جاهزة"
+                                   FontFamily="CairoBold"
+                                   FontSize="16"
+                                   TextColor="{StaticResource BrandNavy}" />
+                            <Label x:Name="MultiPartPdfSummaryLabel"
+                                   FontFamily="CairoRegular"
+                                   FontSize="12"
+                                   TextColor="{StaticResource LightOnSurfaceVariant}" />
+                        </VerticalStackLayout>
+
+                        <Border Grid.Column="1"
+                                WidthRequest="34"
+                                HeightRequest="34"
+                                StrokeShape="RoundRectangle 17"
+                                StrokeThickness="0"
+                                BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                VerticalOptions="Center">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnMultiPartOverlayDismissed" />
+                            </Border.GestureRecognizers>
+                            <Label Text="✕"
+                                   FontFamily="CairoBold"
+                                   FontSize="15"
+                                   TextColor="{StaticResource LightOnSurface}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center" />
+                        </Border>
+                    </Grid>
+
+                    <ScrollView MaximumHeightRequest="300">
+                        <Border BackgroundColor="{StaticResource LightSurface}"
+                                Stroke="{StaticResource LightOutlineVariant}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 12">
+                            <VerticalStackLayout x:Name="MultiPartPdfFilesList" Spacing="0" />
+                        </Border>
+                    </ScrollView>
+
+                    <Border x:Name="DownloadAllStatementPartsButton"
+                            BackgroundColor="{StaticResource BrandNavy}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 12"
+                            HeightRequest="44">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnDownloadAllStatementPartsTapped" />
+                        </Border.GestureRecognizers>
+                        <Label Text="تنزيل جميع الملفات (اختيار المجلد)"
+                               FontFamily="CairoBold"
+                               FontSize="13.5"
+                               TextColor="{StaticResource White}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <!-- 8. شاشة انتظار إنشاء ملفات كشف الحساب PDF مع زر إلغاء فوري -->
+        <Grid x:Name="StatementLoadingOverlay"
+              Grid.Row="0"
+              Grid.RowSpan="3"
+              IsVisible="False"
+              BackgroundColor="#88000000"
+              Padding="28">
+            <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 20"
+                    Padding="24,22"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center"
+                    WidthRequest="290">
+                <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
+                    <ActivityIndicator x:Name="StatementLoadingIndicator"
+                                       IsRunning="False"
+                                       Color="{StaticResource BrandTeal}"
+                                       WidthRequest="38"
+                                       HeightRequest="38"
+                                       HorizontalOptions="Center" />
+                    <Label Text="جاري تجهيز كشف الحساب"
+                           FontFamily="CairoBold"
+                           FontSize="15"
+                           TextColor="{StaticResource BrandNavy}"
+                           HorizontalTextAlignment="Center" />
+                    <Label x:Name="StatementLoadingStatusLabel"
+                           Text="يرجى الانتظار قليلاً..."
+                           FontFamily="CairoRegular"
+                           FontSize="12.5"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalTextAlignment="Center" />
+                    <Border BackgroundColor="{StaticResource ErrorRedContainer}"
+                            Stroke="{StaticResource ErrorRed}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 12"
+                            HeightRequest="40"
+                            WidthRequest="140"
+                            HorizontalOptions="Center"
+                            Margin="0,4,0,0">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnCancelStatementExportTapped" />
+                        </Border.GestureRecognizers>
+                        <Label Text="إلغاء"
+                               FontFamily="CairoBold"
+                               FontSize="13.5"
+                               TextColor="{StaticResource ErrorRed}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
 
     </Grid>
 </ContentPage>

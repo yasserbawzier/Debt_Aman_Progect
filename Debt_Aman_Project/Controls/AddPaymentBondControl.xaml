@@ -182,7 +182,6 @@
                                                        HorizontalOptions="Fill"
                                                        VerticalOptions="Center"
                                                        VerticalTextAlignment="Center"
-                                                       TextChanged="OnAmountTextChanged"
                                                        Completed="OnAmountCompleted" />
 
                                                 <Label Grid.Column="1"
@@ -246,7 +245,8 @@
                     </ScrollView>
 
                     <!-- 3. زر الحفظ الأخضر ثابت أسفل النافذة مباشرة بدون مساحة زائدة -->
-                    <Border Grid.Row="2"
+                    <Border x:Name="SaveButtonBorder"
+                            Grid.Row="2"
                             BackgroundColor="{StaticResource SuccessGreen}"
                             StrokeThickness="0"
                             StrokeShape="RoundRectangle 14"

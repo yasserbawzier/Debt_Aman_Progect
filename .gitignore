@@ -11,3 +11,12 @@ Signing/
 *.jks
 APK/
 *.apk
+
+# ملفات الموشن جرافيك والبوتات (المخرجات والحزم والمستودعات الفرعية)
+PromoVideos/RemotionVideos/node_modules/
+PromoVideos/RemotionVideos/out/
+PromoVideos/RemotionVideos/refs/
+PromoVideos/RemotionVideos/.env
+PromoVideos/ai-marketing-agent/
+.env
+*.mp4

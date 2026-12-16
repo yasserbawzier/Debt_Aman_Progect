@@ -252,7 +252,6 @@
                                                        HorizontalOptions="Fill"
                                                        VerticalOptions="Center"
                                                        VerticalTextAlignment="Center"
-                                                       TextChanged="OnNumericEntryTextChanged"
                                                        Completed="OnCreditLimitEntryCompleted" />
 
                                                 <Label Grid.Column="1"
@@ -279,7 +278,8 @@
                     </ScrollView>
 
                     <!-- 3. زر الحفظ ثابت أسفل النافذة المنبثقة ولا يُقص أبدًا -->
-                    <Border Grid.Row="2"
+                    <Border x:Name="SaveButtonBorder"
+                            Grid.Row="2"
                             BackgroundColor="{StaticResource BrandNavy}"
                             StrokeThickness="0"
                             StrokeShape="RoundRectangle 14"

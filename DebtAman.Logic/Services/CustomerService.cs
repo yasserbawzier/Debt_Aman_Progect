@@ -1,3 +1,4 @@
+using System.Globalization;
 using DebtAman.Data.Models;
 using DebtAman.Data.Repositories;
 using DebtAman.Logic.Constants;
@@ -119,7 +120,7 @@ public class CustomerService
 
         ValidatePaging(pageNumber, pageSize);
         string? overdueCutoffIso = filter == CustomerListFilter.Overdue30Days
-            ? DateTime.Now.AddDays(-OverdueDaysThreshold).ToString(IsoDateTimeFormat)
+            ? DateTime.Now.AddDays(-OverdueDaysThreshold).ToString(IsoDateTimeFormat, CultureInfo.InvariantCulture)
             : null;
 
         return await _customerRepository.GetFilteredPagedAsync(filter, pageNumber, pageSize, overdueCutoffIso);
@@ -147,7 +148,7 @@ public class CustomerService
     public (string DateText, string ElapsedText, bool IsOverdue) BuildLastPaymentStatus(Customer customer)
     {
         if (!string.IsNullOrWhiteSpace(customer.LastPaymentDate) &&
-            DateTime.TryParse(customer.LastPaymentDate, out DateTime parsedPaymentDate))
+            DateTime.TryParse(customer.LastPaymentDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedPaymentDate))
         {
             int daysSincePayment = Math.Max(0, (DateTime.Today - parsedPaymentDate.Date).Days);
             bool isOverdue = customer.Balance > 0m && daysSincePayment >= OverdueDaysThreshold;
@@ -163,7 +164,7 @@ public class CustomerService
             return (dateText, elapsedText, isOverdue);
         }
 
-        if (customer.Balance > 0m && DateTime.TryParse(customer.CreatedAt, out DateTime createdDate))
+        if (customer.Balance > 0m && DateTime.TryParse(customer.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime createdDate))
         {
             int daysSinceCreated = Math.Max(0, (DateTime.Today - createdDate.Date).Days);
             bool isOverdue = daysSinceCreated >= OverdueDaysThreshold;
@@ -253,7 +254,7 @@ public class CustomerService
         }
 
         // نولّد معرّفًا فريدًا جديدًا (GUID) ونجهّز القيم الافتراضية والتوقيت الحالي بصيغة ISO8601.
-        string currentTimestamp = DateTime.Now.ToString(IsoDateTimeFormat);
+        string currentTimestamp = DateTime.Now.ToString(IsoDateTimeFormat, CultureInfo.InvariantCulture);
         customer.Id = Guid.NewGuid().ToString();
         customer.Balance = 0m;
         customer.IsDeleted = false;
@@ -291,7 +292,7 @@ public class CustomerService
         }
 
         // نحدّث تاريخ آخر تعديل بالوقت الحالي.
-        customer.UpdatedAt = DateTime.Now.ToString(IsoDateTimeFormat);
+        customer.UpdatedAt = DateTime.Now.ToString(IsoDateTimeFormat, CultureInfo.InvariantCulture);
 
         // نرسل التعديل لطبقة البيانات ونرجع نتيجة التنفيذ.
         return await _customerRepository.UpdateAsync(customer);

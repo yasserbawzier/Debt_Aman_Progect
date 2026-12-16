@@ -16,6 +16,9 @@ public partial class App : Application
     // مرجع خدمة المزامنة السحابية للاستماع لتنبيه اختلاف الجهاز (device_mismatch).
     private readonly CloudSyncService _cloudSyncService;
 
+    // يمنع تكرار نافذة إغلاق التطبيق إذا وصل تنبيه اختلاف الجهاز أكثر من مرة بالتوازي.
+    private int _isHandlingDeviceMismatch;
+
     /// <summary>
     /// يهيئ التطبيق ويستقبل خدمات طبقة المنطق عبر Dependency Injection.
     /// </summary>
@@ -39,6 +42,11 @@ public partial class App : Application
     /// </summary>
     private void OnDeviceMismatchDetected(object? sender, string message)
     {
+        if (Interlocked.Exchange(ref _isHandlingDeviceMismatch, 1) == 1)
+        {
+            return;
+        }
+
         MainThread.BeginInvokeOnMainThread(async () =>
         {
             try
@@ -46,7 +54,7 @@ public partial class App : Application
                 Page? currentPage = Shell.Current?.CurrentPage ?? Windows.FirstOrDefault()?.Page;
                 if (currentPage is not null)
                 {
-                    await currentPage.DisplayAlertAsync("تنبيه الأمان", message, "إغلاق التطبيق");
+                    await currentPage.DisplayAlertAsync("تنبيه الاشتراك", message, "إغلاق التطبيق");
                 }
             }
             catch (Exception ex)

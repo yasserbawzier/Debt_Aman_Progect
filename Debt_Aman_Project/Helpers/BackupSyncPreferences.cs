@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Debt_Aman_Project.Helpers;
 
 /// <summary>
@@ -36,11 +38,11 @@ public static class BackupSyncPreferences
     public static void MarkCloudBackupSucceeded(string uploadedAt)
     {
         string displayTime = string.IsNullOrWhiteSpace(uploadedAt)
-            ? DateTime.Now.ToString("yyyy-MM-dd  HH:mm")
+            ? DateTime.Now.ToString("yyyy-MM-dd  HH:mm", CultureInfo.InvariantCulture)
             : uploadedAt;
 
         Preferences.Default.Set(LastBackupDateKey, displayTime);
-        Preferences.Default.Set(LastCloudBackupDayKey, DateTime.Today.ToString(DayFormat));
+        Preferences.Default.Set(LastCloudBackupDayKey, DateTime.Today.ToString(DayFormat, CultureInfo.InvariantCulture));
     }
 
     /// <summary>

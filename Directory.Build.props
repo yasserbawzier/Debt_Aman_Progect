@@ -1,0 +1,9 @@
+<Project>
+	<!-- يفعّل محلل الأخطاء Meziantou.Analyzer على جميع مشاريع الحل أثناء البناء فقط (لا يُضمَّن في ملف APK النهائي) -->
+	<ItemGroup Condition="'$(IsTestProject)' != 'true'">
+		<PackageReference Include="Meziantou.Analyzer" Version="2.0.193">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+	</ItemGroup>
+</Project>

@@ -45,6 +45,7 @@ public static class MauiProgram
 
         // نزيل الخط السفلي والحدود الافتراضية من حقول الإدخال (Entry و DatePicker) لتظهر نظيفة داخل الإطارات.
         ConfigureBorderlessEntry();
+        ConfigureAmountEntryKeyboard();
         ConfigureBorderlessDatePicker();
 
 #if DEBUG
@@ -134,6 +135,22 @@ public static class MauiProgram
             handler.PlatformView.Resources["TextControlBackground"] = transparentBrush;
             handler.PlatformView.Resources["TextControlBackgroundPointerOver"] = transparentBrush;
             handler.PlatformView.Resources["TextControlBackgroundFocused"] = transparentBrush;
+#endif
+        });
+    }
+
+    /// <summary>
+    /// يضبط لوحة المفاتيح الرقمية لحقول المبالغ فقط على أندرويد حتى تقبل فاصلة الآلاف (,) بدون إغلاق التطبيق.
+    /// </summary>
+    private static void ConfigureAmountEntryKeyboard()
+    {
+        EntryHandler.Mapper.AppendToMapping(nameof(IEntry.Keyboard), (handler, view) =>
+        {
+#if ANDROID
+            if (view is Entry entry && EntryDigitFormattingHelper.IsAmountEntry(entry))
+            {
+                EntryDigitFormattingHelper.ApplyAndroidAmountKeyListener(handler.PlatformView);
+            }
 #endif
         });
     }

@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
 using DebtAman.Logic.Constants;
 using DebtAman.Logic.Models;
 using DebtAman.Logic.Services;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace Debt_Aman_Project.Pages;
 
@@ -43,8 +45,22 @@ public partial class CustomerStatementPage : ContentPage
     private bool _unpaidOnly;
     private bool _isInitializingDates;
     private bool _isExportingPdf;
+    private bool _isDownloadingAllParts;
+    private bool _isDeleting;
+    private bool _isNavigatingBack;
+    private int _reloadVersion;
     private string? _lastGeneratedPdfPath;
+    private CancellationTokenSource? _pdfExportCts;
+    private readonly List<GeneratedStatementFile> _generatedStatementFiles = new();
     private const double BusyButtonOpacity = 0.65;
+    private const int LoadingRenderDelayMs = 90;
+    private const int MaxFileNameCustomerLength = 40;
+
+    private sealed record GeneratedStatementFile(
+        string DisplayTitle,
+        string Subtitle,
+        string SuggestedFileName,
+        string CacheFilePath);
 
     /// <summary>
     /// يهيئ صفحة كشف الحساب بخدمات طبقة المنطق عبر Dependency Injection.
@@ -68,6 +84,14 @@ public partial class CustomerStatementPage : ContentPage
 
         StatementCollectionView.ItemsSource = _displayedTransactions;
         InitializeStaticVisuals();
+        CleanupOrphanStatementCacheFiles();
+    }
+
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        _pdfExportCts?.Cancel();
+        DeleteGeneratedPdfFile();
     }
 
     /// <summary>
@@ -167,7 +191,8 @@ public partial class CustomerStatementPage : ContentPage
     }
 
     /// <summary>
-    /// يصفّر القائمة ويحمّل عداد الحركات وأول دفعة حسب الفلتر الحالي (تاريخ أو فواتير غير مسددة).
+    /// يصفّر القائمة ويحمّل عداد الحركات وأول دفعة حسب الفلتر الحالي (تاريخ أو فواتير غير مسددة)
+    /// مع حماية من تداخل الطلبات والأخطاء غير المتوقعة.
     /// </summary>
     private async Task ReloadTransactionsAsync()
     {
@@ -176,17 +201,31 @@ public partial class CustomerStatementPage : ContentPage
             return;
         }
 
+        int version = ++_reloadVersion;
         _currentPage = PagingConstants.FirstPageNumber;
         _hasMoreItems = true;
         _displayedTransactions.Clear();
 
-        int count = await _transactionService.GetTotalCountAsync(BuildCurrentQuery(1));
-        TransactionsCountLabel.Text = $"{count} حركات";
+        try
+        {
+            TransactionQuery countQuery = BuildCurrentQuery(PagingConstants.FirstPageNumber);
+            int count = await Task.Run(() => _transactionService.GetTotalCountAsync(countQuery));
+            if (version != _reloadVersion)
+            {
+                return;
+            }
 
-        await LoadNextPageAsync();
+            TransactionsCountLabel.Text = $"{count} حركات";
+            await LoadNextPageAsync(version);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر إعادة تحميل حركات كشف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر تحميل حركات كشف الحساب. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
     }
 
-    private async Task LoadNextPageAsync()
+    private async Task LoadNextPageAsync(int? expectedVersion = null)
     {
         if (_customer is null || _isLoading || !_hasMoreItems)
         {
@@ -194,9 +233,17 @@ public partial class CustomerStatementPage : ContentPage
         }
 
         _isLoading = true;
+        int version = expectedVersion ?? _reloadVersion;
+        TransactionQuery query = BuildCurrentQuery(_currentPage);
+
         try
         {
-            List<TransactionItem> batch = await _transactionService.GetPagedAsync(BuildCurrentQuery(_currentPage));
+            List<TransactionItem> batch = await Task.Run(() => _transactionService.GetPagedAsync(query));
+            if (version != _reloadVersion)
+            {
+                return;
+            }
+
             foreach (TransactionItem item in batch)
             {
                 _displayedTransactions.Add(item);
@@ -204,6 +251,10 @@ public partial class CustomerStatementPage : ContentPage
 
             _hasMoreItems = batch.Count == PagingConstants.DefaultPageSize;
             _currentPage++;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تحميل الدفعة التالية من كشف الحساب: {ex.Message}");
         }
         finally
         {
@@ -322,77 +373,117 @@ public partial class CustomerStatementPage : ContentPage
 
     private async void OnInvoiceDetailsWhatsAppClicked(object? sender, TransactionItem invoice)
     {
-        string storeName = await _storeService.GetStoreNameOrDefaultAsync();
-        string message = _messageTemplateService.FormatInvoiceMessage(
-            MessageTemplateStore.GetInvoiceTemplate(),
-            invoice,
-            InvoiceDetailsOverlay.CurrentItems,
-            storeName);
-        await OpenWhatsAppAsync(invoice.CustomerPhone, message);
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            string storeName = await _storeService.GetStoreNameOrDefaultAsync();
+            string message = _messageTemplateService.FormatInvoiceMessage(
+                MessageTemplateStore.GetInvoiceTemplate(),
+                invoice,
+                InvoiceDetailsOverlay.CurrentItems,
+                storeName);
+            await OpenWhatsAppAsync(invoice.CustomerPhone, message);
+        }, nameof(OnInvoiceDetailsWhatsAppClicked), this, "تعذّر تجهيز رسالة واتساب.");
     }
 
     private async void OnInvoiceDetailsSmsClicked(object? sender, TransactionItem invoice)
     {
-        string storeName = await _storeService.GetStoreNameOrDefaultAsync();
-        string message = _messageTemplateService.FormatInvoiceMessage(
-            MessageTemplateStore.GetInvoiceTemplate(),
-            invoice,
-            InvoiceDetailsOverlay.CurrentItems,
-            storeName);
-        await OpenSmsAsync(invoice.CustomerPhone, message);
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            string storeName = await _storeService.GetStoreNameOrDefaultAsync();
+            string message = _messageTemplateService.FormatInvoiceMessage(
+                MessageTemplateStore.GetInvoiceTemplate(),
+                invoice,
+                InvoiceDetailsOverlay.CurrentItems,
+                storeName);
+            await OpenSmsAsync(invoice.CustomerPhone, message);
+        }, nameof(OnInvoiceDetailsSmsClicked), this, "تعذّر تجهيز الرسالة القصيرة.");
     }
 
     private async void OnInvoiceDetailsDeleteClicked(object? sender, TransactionItem invoice)
     {
-        bool confirmed = await DisplayAlertAsync("تأكيد الحذف", $"هل أنت متأكد من حذف الفاتورة #INV-{invoice.Number}؟", "حذف", "إلغاء");
-        if (!confirmed) return;
+        if (_isDeleting)
+        {
+            return;
+        }
 
+        _isDeleting = true;
         try
         {
+            bool confirmed = await DisplayAlertAsync("تأكيد الحذف", $"هل أنت متأكد من حذف الفاتورة #INV-{invoice.Number}؟", "حذف", "إلغاء");
+            if (!confirmed)
+            {
+                return;
+            }
+
             await _invoiceService.SoftDeleteAsync(invoice.Id);
             InvoiceDetailsOverlay.IsVisible = false;
             await RefreshStatementAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine($"تعذّر حذف الفاتورة من كشف الحساب: {ex.Message}");
             await DisplayAlertAsync("تنبيه", "تعذّر حذف الفاتورة.", "حسناً");
+        }
+        finally
+        {
+            _isDeleting = false;
         }
     }
 
     private async void OnBondDetailsWhatsAppClicked(object? sender, TransactionItem bond)
     {
-        string storeName = await _storeService.GetStoreNameOrDefaultAsync();
-        string message = _messageTemplateService.FormatReceiptMessage(
-            MessageTemplateStore.GetReceiptTemplate(),
-            bond,
-            storeName);
-        await OpenWhatsAppAsync(bond.CustomerPhone, message);
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            string storeName = await _storeService.GetStoreNameOrDefaultAsync();
+            string message = _messageTemplateService.FormatReceiptMessage(
+                MessageTemplateStore.GetReceiptTemplate(),
+                bond,
+                storeName);
+            await OpenWhatsAppAsync(bond.CustomerPhone, message);
+        }, nameof(OnBondDetailsWhatsAppClicked), this, "تعذّر تجهيز رسالة واتساب.");
     }
 
     private async void OnBondDetailsSmsClicked(object? sender, TransactionItem bond)
     {
-        string storeName = await _storeService.GetStoreNameOrDefaultAsync();
-        string message = _messageTemplateService.FormatReceiptMessage(
-            MessageTemplateStore.GetReceiptTemplate(),
-            bond,
-            storeName);
-        await OpenSmsAsync(bond.CustomerPhone, message);
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            string storeName = await _storeService.GetStoreNameOrDefaultAsync();
+            string message = _messageTemplateService.FormatReceiptMessage(
+                MessageTemplateStore.GetReceiptTemplate(),
+                bond,
+                storeName);
+            await OpenSmsAsync(bond.CustomerPhone, message);
+        }, nameof(OnBondDetailsSmsClicked), this, "تعذّر تجهيز الرسالة القصيرة.");
     }
 
     private async void OnBondDetailsDeleteClicked(object? sender, TransactionItem bond)
     {
-        bool confirmed = await DisplayAlertAsync("تأكيد الحذف", $"هل أنت متأكد من حذف سند القبض #RC-{bond.Number}؟", "حذف", "إلغاء");
-        if (!confirmed) return;
+        if (_isDeleting)
+        {
+            return;
+        }
 
+        _isDeleting = true;
         try
         {
+            bool confirmed = await DisplayAlertAsync("تأكيد الحذف", $"هل أنت متأكد من حذف سند القبض #RC-{bond.Number}؟", "حذف", "إلغاء");
+            if (!confirmed)
+            {
+                return;
+            }
+
             await _paymentBondService.SoftDeleteAsync(bond.Id);
             PaymentBondDetailsOverlay.IsVisible = false;
             await RefreshStatementAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine($"تعذّر حذف سند القبض من كشف الحساب: {ex.Message}");
             await DisplayAlertAsync("تنبيه", "تعذّر حذف سند القبض.", "حسناً");
+        }
+        finally
+        {
+            _isDeleting = false;
         }
     }
 
@@ -442,7 +533,8 @@ public partial class CustomerStatementPage : ContentPage
     }
 
     /// <summary>
-    /// يولّد ملف كشف الحساب PDF مطابقًا للفلتر الحالي، يعرض كنترول المشاركة ويفتح الـ PDF مباشرة.
+    /// يولّد ملف كشف الحساب PDF مطابقًا للفلتر الحالي، ويقسّمه تلقائيًا إلى ملفات مستقلة (حتى 7 صفحات للملف)
+    /// عند وجود عدد كبير من الحركات لتفادي حد الصفحات الفارغة في أندرويد، مع شاشة انتظار قابلة للإلغاء.
     /// </summary>
     private async void OnExportPdfTapped(object? sender, TappedEventArgs e)
     {
@@ -452,67 +544,377 @@ public partial class CustomerStatementPage : ContentPage
         }
 
         _isExportingPdf = true;
-        ExportPdfButton.Opacity = BusyButtonOpacity;
+        _pdfExportCts?.Dispose();
+        _pdfExportCts = new CancellationTokenSource();
+        CancellationToken cancellationToken = _pdfExportCts.Token;
+
+        SetStatementLoadingVisible(true, "يرجى الانتظار قليلاً، جاري جلب حركات العميل...");
 
         try
         {
-            // ننظّف أي ملف PDF مؤقت سابق قبل إنشاء الجديد.
+            await Task.Delay(LoadingRenderDelayMs, cancellationToken);
             DeleteGeneratedPdfFile();
 
-            // نقرأ خط Cairo وشعار التطبيق لتضمينهما داخل مستند PDF بدقة عالية أوفلاين.
-            string? cairoRegularBase64 = await TryLoadAssetBase64Async("Cairo-Regular.ttf");
-            string? cairoBoldBase64 = await TryLoadAssetBase64Async("Cairo-Bold.ttf");
-            byte[]? logoBytes = await TryLoadLogoBytesAsync();
+            StatementPdfData pdfData = await BuildStatementPdfDataAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
-            // نجلب بيانات المتجر وجميع حركات العميل وملخص منتجات الفواتير التفصيلية في استعلامات سريعة.
-            Store? store = await _storeService.GetStoreAsync();
-            List<TransactionItem> transactions = await _transactionService.GetCustomerStatementForExportAsync(BuildCurrentQuery(1));
-            Dictionary<string, string> detailedSummaries = await _invoiceService.GetDetailedItemsSummaryByCustomerAsync(_customer.Id);
-
-            decimal totalInvoices = transactions.Where(t => t.Type == TransactionType.Invoice).Sum(t => t.Amount);
-            decimal totalPayments = transactions.Where(t => t.Type == TransactionType.PaymentBond).Sum(t => t.Amount);
-
-            var pdfData = new StatementPdfData
-            {
-                StoreName = string.IsNullOrWhiteSpace(store?.StoreName) ? "أمان الديون" : store.StoreName,
-                StorePhone = store?.StorePhone ?? string.Empty,
-                CustomerName = _customer.Name,
-                CustomerPhone = _customer.Phone ?? string.Empty,
-                PeriodFromText = (FromDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd"),
-                PeriodToText = (ToDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd"),
-                IsUnpaidOnly = _unpaidOnly,
-                GeneratedAt = DateTime.Now,
-                Transactions = transactions,
-                TotalInvoices = totalInvoices,
-                TotalPayments = totalPayments,
-                NetBalance = totalInvoices - totalPayments,
-                LogoBytes = logoBytes,
-                DetailedInvoiceSummaries = detailedSummaries
-            };
-
+            UpdateStatementLoadingStatus("جاري تجهيز صفحات كشف الحساب...");
             string safeCustomerName = SanitizeFileName(_customer.Name);
-            string pdfPath = Path.Combine(FileSystem.CacheDirectory, $"كشف_حساب_{safeCustomerName}_{DateTime.Now:yyyyMMdd_HHmmss}.pdf");
+            List<StatementPdfPart> parts = await BuildStatementPdfPartsAsync(pdfData, safeCustomerName);
+            cancellationToken.ThrowIfCancellationRequested();
 
-            // نبني HTML في طبقة المنطق ثم نحوله لملف PDF أصلي على أندرويد أو ويندوز.
-            string html = _statementPdfService.BuildStatementHtml(pdfData, cairoRegularBase64, cairoBoldBase64);
-            await PlatformPdfExporter.ExportHtmlToPdfAsync(html, pdfPath);
-            _lastGeneratedPdfPath = pdfPath;
+            await GenerateStatementPdfFilesAsync(parts, cancellationToken);
+            SetStatementLoadingVisible(false);
 
-            // نجهّز كنترول المشاركة ليجده التاجر أمامه فور العودة من عارض الـ PDF، ثم نفتح الـ PDF مباشرة.
-            PdfReadyOverlay.Load(_customer.Name);
-            PdfReadyOverlay.IsVisible = true;
-            await OpenGeneratedPdfAsync();
+            await PresentGeneratedStatementFilesAsync(pdfData.Transactions.Count);
+        }
+        catch (OperationCanceledException)
+        {
+            DeleteGeneratedPdfFile();
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"فشل تصدير كشف الحساب PDF: {ex}");
+            DeleteGeneratedPdfFile();
+            SetStatementLoadingVisible(false);
             await DisplayAlertAsync("تنبيه", "تعذّر إنشاء ملف كشف الحساب PDF. يرجى المحاولة مرة أخرى.", "حسناً");
         }
         finally
         {
-            ExportPdfButton.Opacity = 1;
+            SetStatementLoadingVisible(false);
+            _pdfExportCts?.Dispose();
+            _pdfExportCts = null;
             _isExportingPdf = false;
         }
+    }
+
+    private void OnCancelStatementExportTapped(object? sender, TappedEventArgs e)
+    {
+        if (_pdfExportCts is null || _pdfExportCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        UpdateStatementLoadingStatus("جاري إلغاء العملية...");
+        _pdfExportCts.Cancel();
+    }
+
+    private async Task<StatementPdfData> BuildStatementPdfDataAsync()
+    {
+        Store? store = await Task.Run(() => _storeService.GetStoreAsync());
+        List<TransactionItem> transactions = await Task.Run(() =>
+            _transactionService.GetCustomerStatementForExportAsync(BuildCurrentQuery(1)));
+        Dictionary<string, string> detailedSummaries = await Task.Run(() =>
+            _invoiceService.GetDetailedItemsSummaryByCustomerAsync(_customer!.Id));
+        byte[]? logoBytes = await TryLoadLogoBytesAsync();
+
+        decimal totalInvoices = transactions.Where(t => t.Type == TransactionType.Invoice).Sum(t => t.Amount);
+        decimal totalPayments = transactions.Where(t => t.Type == TransactionType.PaymentBond).Sum(t => t.Amount);
+
+        return new StatementPdfData
+        {
+            StoreName = string.IsNullOrWhiteSpace(store?.StoreName) ? "أمان الديون" : store.StoreName,
+            StorePhone = store?.StorePhone ?? string.Empty,
+            CustomerName = _customer!.Name,
+            CustomerPhone = _customer.Phone ?? string.Empty,
+            PeriodFromText = (FromDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            PeriodToText = (ToDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            IsUnpaidOnly = _unpaidOnly,
+            GeneratedAt = DateTime.Now,
+            Transactions = transactions,
+            TotalInvoices = totalInvoices,
+            TotalPayments = totalPayments,
+            NetBalance = totalInvoices - totalPayments,
+            LogoBytes = logoBytes,
+            DetailedInvoiceSummaries = detailedSummaries
+        };
+    }
+
+    private async Task<List<StatementPdfPart>> BuildStatementPdfPartsAsync(StatementPdfData pdfData, string safeCustomerName)
+    {
+        string? cairoRegular = await TryLoadAssetBase64Async("Cairo-Regular.ttf");
+        string? cairoBold = await TryLoadAssetBase64Async("Cairo-Bold.ttf");
+
+        return await Task.Run(() =>
+            _statementPdfService.BuildStatementParts(pdfData, safeCustomerName, cairoRegular, cairoBold));
+    }
+
+    private async Task GenerateStatementPdfFilesAsync(List<StatementPdfPart> parts, CancellationToken cancellationToken)
+    {
+        int totalFiles = parts.Count;
+        for (int i = 0; i < totalFiles; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            StatementPdfPart part = parts[i];
+            string progressText = totalFiles > 1
+                ? $"جاري إنشاء الملف {i + 1} من {totalFiles}..."
+                : "جاري إنشاء ملف كشف الحساب PDF...";
+            UpdateStatementLoadingStatus(progressText);
+            await Task.Delay(LoadingRenderDelayMs, cancellationToken);
+
+            string cachePath = System.IO.Path.Combine(FileSystem.CacheDirectory, part.SuggestedFileName);
+            await PlatformPdfExporter.ExportHtmlBatchesToPdfAsync(
+                part.HtmlBatches,
+                part.FullHtml,
+                cachePath,
+                onBatchProgress: null,
+                cancellationToken: cancellationToken);
+
+            _generatedStatementFiles.Add(new GeneratedStatementFile(
+                part.DisplayTitle,
+                part.Subtitle,
+                part.SuggestedFileName,
+                cachePath));
+        }
+    }
+
+    private async Task PresentGeneratedStatementFilesAsync(int totalTransactions)
+    {
+        if (_generatedStatementFiles.Count == 1)
+        {
+            _lastGeneratedPdfPath = _generatedStatementFiles[0].CacheFilePath;
+            PdfReadyOverlay.Load(_customer!.Name);
+            PdfReadyOverlay.IsVisible = true;
+            await OpenGeneratedPdfAsync();
+            return;
+        }
+
+        RenderMultiPartPdfOverlay(totalTransactions);
+    }
+
+    private void RenderMultiPartPdfOverlay(int totalTransactions)
+    {
+        MultiPartPdfFilesList.Children.Clear();
+        int count = _generatedStatementFiles.Count;
+        MultiPartPdfSummaryLabel.Text = $"تم تقسيم الكشف إلى {count} ملفات ({totalTransactions} حركة) — اضغط على الملف للعرض";
+
+        for (int i = 0; i < count; i++)
+        {
+            if (i > 0)
+            {
+                MultiPartPdfFilesList.Children.Add(new BoxView
+                {
+                    HeightRequest = 1,
+                    Color = GetColorResource("LightOutlineVariant")
+                });
+            }
+
+            MultiPartPdfFilesList.Children.Add(CreateStatementFileRow(_generatedStatementFiles[i]));
+        }
+
+        MultiPartPdfOverlay.IsVisible = true;
+    }
+
+    private Grid CreateStatementFileRow(GeneratedStatementFile file)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            ColumnSpacing = 8,
+            Padding = new Thickness(12, 9)
+        };
+
+        var infoStack = new VerticalStackLayout { Spacing = 1, VerticalOptions = LayoutOptions.Center };
+        infoStack.Children.Add(new Label
+        {
+            Text = file.DisplayTitle,
+            FontFamily = "CairoBold",
+            FontSize = 13.5,
+            TextColor = GetColorResource("BrandNavy")
+        });
+        infoStack.Children.Add(new Label
+        {
+            Text = file.Subtitle,
+            FontFamily = "CairoRegular",
+            FontSize = 11,
+            TextColor = GetColorResource("LightOnSurfaceVariant")
+        });
+
+        var openTap = new TapGestureRecognizer();
+        openTap.Tapped += async (_, _) => await SafeUiHelper.RunSafeAsync(
+            () => OpenSpecificStatementPdfAsync(file.CacheFilePath, file.DisplayTitle),
+            nameof(OpenSpecificStatementPdfAsync));
+        infoStack.GestureRecognizers.Add(openTap);
+
+        Border downloadBtn = CreatePartIconButton(
+            "Icon_Download",
+            GetColorResource("SuccessGreenContainer"),
+            GetColorResource("SuccessGreenOnContainer"),
+            () => DownloadStatementPartAsync(file));
+
+        Border shareBtn = CreatePartIconButton(
+            "Icon_Share",
+            GetColorResource("LightSurfaceContainer"),
+            GetColorResource("BrandNavy"),
+            () => ShareSpecificStatementPdfAsync(file.CacheFilePath, file.DisplayTitle));
+
+        row.Add(infoStack, 0, 0);
+        row.Add(downloadBtn, 1, 0);
+        row.Add(shareBtn, 2, 0);
+        return row;
+    }
+
+    private static Border CreatePartIconButton(string iconKey, Color bgColor, Color iconColor, Func<Task> onTap)
+    {
+        var button = new Border
+        {
+            WidthRequest = 34,
+            HeightRequest = 34,
+            BackgroundColor = bgColor,
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 9 },
+            Padding = new Thickness(7),
+            VerticalOptions = LayoutOptions.Center,
+            Content = new Microsoft.Maui.Controls.Shapes.Path
+            {
+                Data = IconGeometryHelper.GetGeometry(iconKey),
+                Fill = iconColor,
+                WidthRequest = 18,
+                HeightRequest = 18,
+                Aspect = Stretch.Uniform,
+                HorizontalOptions = LayoutOptions.Center,
+                VerticalOptions = LayoutOptions.Center
+            }
+        };
+
+        bool isBusy = false;
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) =>
+        {
+            if (isBusy) return;
+            isBusy = true;
+            try
+            {
+                await SafeUiHelper.RunSafeAsync(onTap, nameof(CreatePartIconButton));
+            }
+            finally
+            {
+                isBusy = false;
+            }
+        };
+        button.GestureRecognizers.Add(tap);
+        return button;
+    }
+
+    private async Task DownloadStatementPartAsync(GeneratedStatementFile file)
+    {
+        try
+        {
+            string savedLocation = await PlatformPdfExporter.SavePdfToDownloadsAsync(file.CacheFilePath, file.SuggestedFileName);
+            await DisplayAlertAsync("تم التنزيل بنجاح", $"تم حفظ الملف في مجلد التنزيلات:\n{savedLocation}", "حسناً");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تنزيل جزء كشف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر حفظ الملف مباشرة. يمكنك استخدام زر «مشاركة» لحفظه في جهازك.", "حسناً");
+        }
+    }
+
+    private async Task OpenSpecificStatementPdfAsync(string filePath, string title)
+    {
+        if (!File.Exists(filePath))
+        {
+            await DisplayAlertAsync("تنبيه", "الملف غير متوفر، يرجى إعادة التصدير.", "حسناً");
+            return;
+        }
+
+        try
+        {
+            await Launcher.Default.OpenAsync(new OpenFileRequest
+            {
+                Title = title,
+                File = new ReadOnlyFile(filePath)
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر فتح ملف كشف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "لم يُعثر على تطبيق لفتح ملفات PDF على هذا الجهاز.", "حسناً");
+        }
+    }
+
+    private async Task ShareSpecificStatementPdfAsync(string filePath, string title)
+    {
+        if (!File.Exists(filePath))
+        {
+            await DisplayAlertAsync("تنبيه", "الملف غير متوفر، يرجى إعادة التصدير.", "حسناً");
+            return;
+        }
+
+        try
+        {
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = title,
+                File = new ShareFile(filePath)
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر مشاركة ملف كشف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر فتح نافذة المشاركة على هذا الجهاز.", "حسناً");
+        }
+    }
+
+    private async void OnDownloadAllStatementPartsTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isDownloadingAllParts || _generatedStatementFiles.Count == 0)
+        {
+            return;
+        }
+
+        _isDownloadingAllParts = true;
+        DownloadAllStatementPartsButton.Opacity = BusyButtonOpacity;
+
+        try
+        {
+            var filesToSave = _generatedStatementFiles
+                .Select(f => (f.CacheFilePath, f.SuggestedFileName))
+                .ToList();
+
+            int savedCount = await PlatformPdfExporter.SavePdfsToChosenFolderAsync(filesToSave);
+            if (savedCount > 0)
+            {
+                await DisplayAlertAsync("تم التنزيل بنجاح", $"تم حفظ {savedCount} ملفات داخل المجلد الذي اخترته بنجاح.", "حسناً");
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تنزيل جميع أجزاء كشف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر حفظ الملفات في المجلد المختار. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            DownloadAllStatementPartsButton.Opacity = 1;
+            _isDownloadingAllParts = false;
+        }
+    }
+
+    private void OnMultiPartOverlayDismissed(object? sender, TappedEventArgs e)
+    {
+        MultiPartPdfOverlay.IsVisible = false;
+        DeleteGeneratedPdfFile();
+    }
+
+    private void SetStatementLoadingVisible(bool isVisible, string? statusMessage = null)
+    {
+        ExportPdfButton.Opacity = isVisible ? BusyButtonOpacity : 1;
+        StatementLoadingIndicator.IsRunning = isVisible;
+        StatementLoadingOverlay.IsVisible = isVisible;
+        if (!string.IsNullOrWhiteSpace(statusMessage))
+        {
+            StatementLoadingStatusLabel.Text = statusMessage;
+        }
+    }
+
+    private void UpdateStatementLoadingStatus(string statusMessage)
+    {
+        MainThread.BeginInvokeOnMainThread(() => StatementLoadingStatusLabel.Text = statusMessage);
     }
 
     /// <summary>
@@ -613,40 +1015,83 @@ public partial class CustomerStatementPage : ContentPage
 
     private void DeleteGeneratedPdfFile()
     {
-        if (string.IsNullOrEmpty(_lastGeneratedPdfPath))
+        foreach (GeneratedStatementFile file in _generatedStatementFiles)
+        {
+            TryDeleteTempFileQuietly(file.CacheFilePath);
+        }
+
+        _generatedStatementFiles.Clear();
+        MultiPartPdfFilesList.Children.Clear();
+        TryDeleteTempFileQuietly(_lastGeneratedPdfPath);
+        _lastGeneratedPdfPath = null;
+    }
+
+    private static void CleanupOrphanStatementCacheFiles()
+    {
+        try
+        {
+            foreach (string path in Directory.GetFiles(FileSystem.CacheDirectory, "كشف_حساب_*.pdf"))
+            {
+                TryDeleteTempFileQuietly(path);
+            }
+        }
+        catch (IOException ex)
+        {
+            Debug.WriteLine($"تعذّر تنظيف ملفات كشف الحساب المؤقتة: {ex.Message}");
+        }
+    }
+
+    private static void TryDeleteTempFileQuietly(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
         {
             return;
         }
 
         try
         {
-            if (File.Exists(_lastGeneratedPdfPath))
+            if (File.Exists(filePath))
             {
-                File.Delete(_lastGeneratedPdfPath);
+                File.Delete(filePath);
             }
         }
         catch (IOException ex)
         {
             Debug.WriteLine($"تعذّر حذف ملف PDF المؤقت: {ex.Message}");
         }
-        finally
-        {
-            _lastGeneratedPdfPath = null;
-        }
     }
 
     private static string SanitizeFileName(string name)
     {
-        char[] invalid = Path.GetInvalidFileNameChars();
-        string cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
-        return string.IsNullOrEmpty(cleaned) ? "customer" : cleaned.Replace(' ', '_');
+        char[] extraInvalid = [':', '?', '*', '"', '<', '>', '|', '\\', '/', '#', '%'];
+        char[] invalid = System.IO.Path.GetInvalidFileNameChars();
+        string cleaned = new string(name.Select(ch => invalid.Contains(ch) || extraInvalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        if (string.IsNullOrEmpty(cleaned))
+        {
+            return "customer";
+        }
+
+        string safe = cleaned.Replace(' ', '_');
+        return safe.Length > MaxFileNameCustomerLength ? safe[..MaxFileNameCustomerLength] : safe;
     }
 
     /// <summary>
-    /// يعترض زر الرجوع في الجوال ليغلق أي كنترول منبثق مفتوح أولاً (ويحذف PDF المؤقت إن أُغلق كنترول المشاركة).
+    /// يعترض زر الرجوع في الجوال ليغلق أي كنترول منبثق مفتوح أولاً (ويحذف ملفات PDF المؤقتة).
     /// </summary>
     protected override bool OnBackButtonPressed()
     {
+        if (_isExportingPdf)
+        {
+            return true;
+        }
+
+        if (MultiPartPdfOverlay.IsVisible)
+        {
+            MultiPartPdfOverlay.IsVisible = false;
+            DeleteGeneratedPdfFile();
+            return true;
+        }
+
         if (PdfReadyOverlay.IsVisible)
         {
             PdfReadyOverlay.IsVisible = false;
@@ -672,8 +1117,28 @@ public partial class CustomerStatementPage : ContentPage
 
     private async void OnBackTapped(object? sender, TappedEventArgs e)
     {
-        DeleteGeneratedPdfFile();
-        await Navigation.PopAsync(false);
+        if (_isNavigatingBack)
+        {
+            return;
+        }
+
+        _isNavigatingBack = true;
+        try
+        {
+            DeleteGeneratedPdfFile();
+            if (Navigation.NavigationStack.Count > 1)
+            {
+                await Navigation.PopAsync(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر الرجوع من شاشة كشف الحساب: {ex.Message}");
+        }
+        finally
+        {
+            _isNavigatingBack = false;
+        }
     }
 
     private static Color GetColorResource(string key)

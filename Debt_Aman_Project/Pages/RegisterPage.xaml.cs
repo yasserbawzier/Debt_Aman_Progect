@@ -91,7 +91,7 @@ public partial class RegisterPage : ContentPage
 
         if (StorePhoneEntry.Text != digitsOnly)
         {
-            StorePhoneEntry.Text = digitsOnly;
+            EntryDigitFormattingHelper.DeferSanitizedTextUpdate(StorePhoneEntry, digitsOnly);
         }
     }
 
@@ -204,12 +204,17 @@ public partial class RegisterPage : ContentPage
     }
 
     /// <summary>
-    /// ينقل المستخدم إلى شاشة تسجيل الدخول بحساب متجر حالي مع منع التحويل التلقائي.
+    /// ينقل المستخدم إلى شاشة تسجيل الدخول بحساب متجر حالي مع منع التحويل التلقائي والتداخل أثناء الإرسال.
     /// </summary>
     private async void OnGoToExistingAccountTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
         // نخبر شاشة الدخول أن الانتقال تم باختيار المستخدم ليبقى فيها حتى لو القاعدة فارغة.
         LoginPage.AllowEmptyStoreViewOnce = true;
-        await Shell.Current.GoToAsync("//LoginPage");
+        await SafeUiHelper.GoToRouteSafeAsync("//LoginPage");
     }
 }

@@ -148,24 +148,35 @@ public class PaymentBondRepository
     }
 
     /// <summary>
-    /// يحفظ سند القبض مع توزيعاته على الفواتير ويحدّث آخر حركة للعميل داخل معاملة واحدة (Transaction).
+    /// يحفظ سند القبض ويولّد رقمه التسلسلي ويوزّع مبلغه تلقائيًا على الفواتير المفتوحة (FIFO)
+    /// ويحدّث آخر حركة للعميل داخل معاملة كتابة فورية واحدة (BEGIN IMMEDIATE) لمنع أي تداخل أو تجاوز في التوزيع.
     /// </summary>
-    /// <param name="bond">بيانات سند القبض وبداخله قائمة التوزيعات إن وُجدت.</param>
+    /// <param name="bond">بيانات سند القبض المراد حفظه.</param>
     public async Task AddWithAllocationsAsync(PaymentBond bond)
     {
-        // نفتح اتصالًا ونبدأ معاملة واحدة لحفظ السند وتوزيعاته وتحديث العميل معًا.
+        // نفتح اتصالًا ونبدأ معاملة كتابة فورية حتى يتم الترقيم والحفظ والتوزيع الذري كوحدة واحدة.
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+
+        if (bond.BondNumber <= 0)
+        {
+            bond.BondNumber = await GetNextBondNumberInTransactionAsync(transaction);
+        }
 
         await InsertBondRowAsync(connection, transaction, bond);
 
-        // نحفظ جميع توزيعات السند على الفواتير إن كانت القائمة غير فارغة.
-        if (bond.Allocations is not null)
+        // إذا مُرّرت توزيعات يدوية نحفظها؛ وإلا ننفّذ التوزيع التلقائي (FIFO) داخل نفس المعاملة الذرية.
+        if (bond.Allocations is { Count: > 0 })
         {
             foreach (PaymentAllocation allocation in bond.Allocations)
             {
                 await InsertAllocationRowAsync(transaction, allocation);
             }
+        }
+        else
+        {
+            await PaymentAllocationReallocator.ReallocateAsync(transaction, bond.CustomerId);
+            bond.AllocatedAmount = await GetBondAllocatedSumInTransactionAsync(transaction, bond.Id);
         }
 
         // نحدّث تاريخ آخر حركة للعميل ليظهر في أعلى قائمة العملاء.
@@ -173,6 +184,38 @@ public class PaymentBondRepository
 
         // نعتمد المعاملة لحفظ جميع التغييرات نهائيًا.
         await transaction.CommitAsync();
+    }
+
+    /// <summary>
+    /// يجلب الرقم التسلسلي التالي للسند داخل المعاملة المفتوحة لمنع تكرار الأرقام.
+    /// </summary>
+    private static async Task<int> GetNextBondNumberInTransactionAsync(SqliteTransaction transaction)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = SelectNextBondNumberSql;
+        command.Parameters.AddWithValue("@seed", InitialBondNumberSeed);
+
+        object? result = await command.ExecuteScalarAsync();
+        return Convert.ToInt32(result ?? (InitialBondNumberSeed + 1));
+    }
+
+    /// <summary>
+    /// يحسب مجموع المبالغ التي تم توزيعها فعليًا من هذا السند داخل المعاملة المفتوحة.
+    /// </summary>
+    private static async Task<decimal> GetBondAllocatedSumInTransactionAsync(SqliteTransaction transaction, string bondId)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT COALESCE(SUM("AllocatedAmount"), 0)
+            FROM "PaymentAllocations"
+            WHERE "PaymentBondId" = @bondId AND "IsDeleted" = 0;
+            """;
+        command.Parameters.AddWithValue("@bondId", bondId);
+
+        object? result = await command.ExecuteScalarAsync();
+        return Convert.ToDecimal(Convert.ToInt64(result ?? 0));
     }
 
     /// <summary>

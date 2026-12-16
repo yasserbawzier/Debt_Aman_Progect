@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DebtAman.Data.Models;
 using DebtAman.Data.Repositories;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Models;
 
 namespace DebtAman.Logic.Services;
@@ -36,10 +38,12 @@ public class CloudSyncService
     private const string ActionUploadBackup = "uploadBackup";
     private const string ActionLogoutStore = "logoutStore";
     private const string ReasonDeviceMismatch = "device_mismatch";
+    private const string ReasonExpired = "expired";
     private const string TrialPlanName = "Trial";
+    private const string SupportContactPhone = "736664065";
 
     /// <summary>
-    /// حدث يُطلق عند اكتشاف اختلاف الجهاز (device_mismatch) أثناء التحديث الخلفي لإغلاق التطبيق فورًا.
+    /// حدث يُطلق عند اكتشاف اختلاف الجهاز أو انتهاء/إيقاف الاشتراك (مثل تساوي تاريخ البدء مع الانتهاء) لإغلاق التطبيق فورًا.
     /// </summary>
     public event EventHandler<string>? DeviceMismatchDetected;
     private const string ZipExtension = "zip";
@@ -185,44 +189,52 @@ public class CloudSyncService
             return null;
         }
 
-        string today = DateTime.Today.ToString(DateFormat);
-        string status = string.IsNullOrWhiteSpace(serverResponse.Status) ? TrialPlanName : serverResponse.Status;
-        string startDate = string.IsNullOrWhiteSpace(serverResponse.StartDate) ? today : serverResponse.StartDate;
-        string endDate = IsLifetimePlan(status) || string.IsNullOrWhiteSpace(serverResponse.EndDate)
-            ? string.Empty
-            : serverResponse.EndDate;
+        string today = GetTodayIsoDate();
+        string status = NormalizeStatus(serverResponse.Status);
+        string startDate = NormalizeIsoDateOrDefault(serverResponse.StartDate, today);
+        string endDate = ResolveServerEndDate(status, serverResponse.EndDate);
+        bool isExpiredByDates = IsSubscriptionExpired(status, startDate, endDate, today);
+        bool effectiveAllowed = serverResponse.IsAllowed && !isExpiredByDates;
 
-        await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, serverResponse.IsAllowed, today);
+        await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, effectiveAllowed, today);
+
+        // إذا تساوى تاريخ البدء مع الانتهاء أو أوقف/أنهى الخادم الاشتراك نغلق التطبيق ونطلب التواصل مع الدعم الفني.
+        if (!effectiveAllowed)
+        {
+            string reason = isExpiredByDates ? ReasonExpired : serverResponse.Reason ?? ReasonExpired;
+            DeviceMismatchDetected?.Invoke(this, MapReasonToArabicMessage(reason));
+            return null;
+        }
+
         return await GetCurrentSubscriptionSummaryAsync();
     }
 
     /// <summary>
-    /// يتحقق سريعًا من سريان الاشتراك المحلي للدخول الفوري؛ يرجع null إذا كان منتهيًا أو موقوفًا ليُفحص أونلاين.
+    /// يتحقق سريعًا من سريان الاشتراك المحلي للدخول الفوري؛ يرجع null إذا كان منتهيًا أو موقوفًا أو اختلفت الساعة ليُفحص أونلاين أولًا.
     /// </summary>
     private async Task<SubscriptionCheckResult?> TryFastLocalLoginAsync()
     {
-        string today = DateTime.Today.ToString(DateFormat);
+        string today = GetTodayIsoDate();
         Subscription? latestSub = await _subscriptionRepository.GetLatestAsync();
 
         // إذا لم يوجد أي سجل اشتراك سابق (متجر قديم قبل إضافة الاشتراكات) ننشئ له فترة تجريبية محلية.
         if (latestSub is null)
         {
-            string endDate = DateTime.Today.AddDays(DefaultTrialDays).ToString(DateFormat);
+            string endDate = GetOffsetIsoDate(DefaultTrialDays);
             await SaveLocalSubscriptionAsync(TrialPlanName, today, endDate, true, today);
             return new SubscriptionCheckResult { IsAllowed = true, IsFromServer = false, Status = TrialPlanName, StartDate = today, EndDate = endDate };
         }
 
-        // نمنع الدخول فورًا إذا تم إرجاع ساعة الجهاز للخلف.
-        if (!string.IsNullOrWhiteSpace(latestSub.LastCheckDate) &&
-            string.CompareOrdinal(today, latestSub.LastCheckDate) < 0)
+        // إذا كان تاريخ الجهاز أقدم من آخر فحص مسجل نرجع null للتحقق من الخادم أونلاين أولًا بدل قفل المستخدم المتصل بالإنترنت.
+        string lastCheckDate = NormalizeIsoDate(latestSub.LastCheckDate);
+        if (!string.IsNullOrWhiteSpace(lastCheckDate) &&
+            string.CompareOrdinal(today, lastCheckDate) < 0)
         {
-            throw new InvalidOperationException("تم اكتشاف تغيير في تاريخ الجهاز للخلف. يرجى ضبط التاريخ الصحيح ثم المحاولة مجددًا.");
+            return null;
         }
 
-        // إذا كان الحساب موقوفًا أو منتهي الصلاحية محليًا (مع استثناء Lifetime)، نرجع null ليفحص الخادم.
-        bool isExpired = !IsLifetimePlan(latestSub.PlanType) &&
-                         !string.IsNullOrWhiteSpace(latestSub.EndDate) &&
-                         string.CompareOrdinal(today, latestSub.EndDate) > 0;
+        // إذا كان الحساب موقوفًا أو منتهي الصلاحية محليًا (بما في ذلك تساوي تاريخ البدء مع الانتهاء)، نرجع null ليفحص الخادم.
+        bool isExpired = IsSubscriptionExpired(latestSub.PlanType, latestSub.StartDate, latestSub.EndDate, today);
         if (!latestSub.IsActive || isExpired)
         {
             return null;
@@ -241,7 +253,8 @@ public class CloudSyncService
     }
 
     /// <summary>
-    /// يحدّث سجل الاشتراك المحلي من Google Sheets بصمت في الخلفية بعد الدخول الفوري.
+    /// يحدّث سجل الاشتراك المحلي من Google Sheets بصمت في الخلفية بعد الدخول الفوري،
+    /// ويغلق التطبيق فورًا إذا تساوى تاريخ البدء مع الانتهاء أو تم إيقاف/إنهاء الاشتراك أو تغيّر الجهاز.
     /// </summary>
     private async Task RefreshSubscriptionInBackgroundAsync(Store store, string deviceId)
     {
@@ -263,15 +276,21 @@ public class CloudSyncService
                 return;
             }
 
-            string today = DateTime.Today.ToString(DateFormat);
-            string status = string.IsNullOrWhiteSpace(serverResponse.Status) ? TrialPlanName : serverResponse.Status;
-            string startDate = string.IsNullOrWhiteSpace(serverResponse.StartDate) ? today : serverResponse.StartDate;
-            // إذا كان الاشتراك Lifetime أو بدون تاريخ انتهاء في الشيت نحفظه فارغًا (مدى الحياة).
-            string endDate = IsLifetimePlan(status) || string.IsNullOrWhiteSpace(serverResponse.EndDate)
-                ? string.Empty
-                : serverResponse.EndDate;
+            string today = GetTodayIsoDate();
+            string status = NormalizeStatus(serverResponse.Status);
+            string startDate = NormalizeIsoDateOrDefault(serverResponse.StartDate, today);
+            string endDate = ResolveServerEndDate(status, serverResponse.EndDate);
+            bool isExpiredByDates = IsSubscriptionExpired(status, startDate, endDate, today);
+            bool effectiveAllowed = serverResponse.IsAllowed && !isExpiredByDates;
 
-            await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, serverResponse.IsAllowed, today);
+            await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, effectiveAllowed, today);
+
+            // إذا تساوى تاريخ البدء مع تاريخ الانتهاء في الشيت أو أوقف/انتهى الاشتراك نغلق التطبيق ونطلب التواصل مع الدعم الفني.
+            if (!effectiveAllowed)
+            {
+                string reason = isExpiredByDates ? ReasonExpired : serverResponse.Reason ?? ReasonExpired;
+                DeviceMismatchDetected?.Invoke(this, MapReasonToArabicMessage(reason));
+            }
         }
         catch (Exception ex)
         {
@@ -285,7 +304,7 @@ public class CloudSyncService
     /// </summary>
     public async Task<BackupUploadResult?> TryAutoBackupIfDueAsync(string tempDirectory, string? lastCloudBackupDay)
     {
-        string today = DateTime.Today.ToString(DateFormat);
+        string today = GetTodayIsoDate();
         if (string.Equals(lastCloudBackupDay, today, StringComparison.Ordinal))
         {
             return null;
@@ -366,7 +385,7 @@ public class CloudSyncService
         catch (Exception ex)
         {
             Debug.WriteLine($"فشل رفع النسخة السحابية: {ex}");
-            return CreateFailedBackupResult($"تعذّر تجهيز أو رفع النسخة الاحتياطية: {ex.Message}");
+            return CreateFailedBackupResult("تعذّر تجهيز أو رفع النسخة الاحتياطية حاليًا. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.");
         }
         finally
         {
@@ -439,18 +458,16 @@ public class CloudSyncService
     /// </summary>
     private async Task<SubscriptionCheckResult> SaveInitialSubscriptionAsync(ScriptSubscriptionResponse? serverResponse)
     {
-        string today = DateTime.Today.ToString(DateFormat);
+        string today = GetTodayIsoDate();
         bool isFromServer = serverResponse is { Ok: true, IsAllowed: true };
 
-        string status = isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.Status)
-            ? serverResponse.Status
-            : TrialPlanName;
-        string startDate = isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.StartDate)
-            ? serverResponse.StartDate
-            : today;
-        string endDate = isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.EndDate)
-            ? serverResponse.EndDate
-            : DateTime.Today.AddDays(DefaultTrialDays).ToString(DateFormat);
+        string status = isFromServer ? NormalizeStatus(serverResponse!.Status) : TrialPlanName;
+        string startDate = isFromServer ? NormalizeIsoDateOrDefault(serverResponse!.StartDate, today) : today;
+        string endDate = IsLifetimePlan(status)
+            ? string.Empty
+            : (isFromServer && !string.IsNullOrWhiteSpace(serverResponse!.EndDate)
+                ? NormalizeIsoDate(serverResponse.EndDate)
+                : GetOffsetIsoDate(DefaultTrialDays));
 
         await SaveLocalSubscriptionAsync(status, startDate, endDate, true, today);
 
@@ -465,7 +482,8 @@ public class CloudSyncService
     }
 
     /// <summary>
-    /// يحدّث جدول الاشتراكات المحلي برد الخادم ويمنع الدخول إذا كان الاشتراك منتهيًا أو موقوفًا.
+    /// يحدّث جدول الاشتراكات المحلي برد الخادم ويمنع الدخول إذا كان الاشتراك منتهيًا أو موقوفًا
+    /// أو تساوى تاريخ البدء مع تاريخ الانتهاء في Google Sheets.
     /// </summary>
     private async Task<SubscriptionCheckResult> ProcessServerSubscriptionResponseAsync(ScriptSubscriptionResponse response)
     {
@@ -476,20 +494,20 @@ public class CloudSyncService
             throw new InvalidOperationException(MapReasonToArabicMessage(ReasonDeviceMismatch));
         }
 
-        string today = DateTime.Today.ToString(DateFormat);
-        string status = string.IsNullOrWhiteSpace(response.Status) ? TrialPlanName : response.Status;
-        string startDate = string.IsNullOrWhiteSpace(response.StartDate) ? today : response.StartDate;
-        // إذا كان الاشتراك Lifetime أو بدون تاريخ انتهاء في الشيت نحفظه فارغًا (مدى الحياة).
-        string endDate = IsLifetimePlan(status) || string.IsNullOrWhiteSpace(response.EndDate)
-            ? string.Empty
-            : response.EndDate;
+        string today = GetTodayIsoDate();
+        string status = NormalizeStatus(response.Status);
+        string startDate = NormalizeIsoDateOrDefault(response.StartDate, today);
+        string endDate = ResolveServerEndDate(status, response.EndDate);
+        bool isExpiredByDates = IsSubscriptionExpired(status, startDate, endDate, today);
+        bool effectiveAllowed = response.IsAllowed && !isExpiredByDates;
 
         // نضيف سطرًا جديدًا فقط إذا تغيّرت بيانات الاشتراك فعليًا، وإلا نحدّث تاريخ آخر فحص فقط.
-        await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, response.IsAllowed, today);
+        await SyncLocalSubscriptionIfChangedAsync(status, startDate, endDate, effectiveAllowed, today);
 
-        if (!response.IsAllowed)
+        if (!effectiveAllowed)
         {
-            throw new InvalidOperationException(MapReasonToArabicMessage(response.Reason));
+            string reason = isExpiredByDates ? ReasonExpired : response.Reason ?? ReasonExpired;
+            throw new InvalidOperationException(MapReasonToArabicMessage(reason));
         }
 
         return new SubscriptionCheckResult
@@ -507,13 +525,13 @@ public class CloudSyncService
     /// </summary>
     private async Task<SubscriptionCheckResult> VerifyLocalSubscriptionOfflineAsync()
     {
-        string today = DateTime.Today.ToString(DateFormat);
+        string today = GetTodayIsoDate();
         Subscription? latestSub = await _subscriptionRepository.GetLatestAsync();
 
         // إذا لم يوجد سجل اشتراك محلي لمتجر قديم، ننشئ له فترة تجريبية محلية حتى يتصل بالإنترنت.
         if (latestSub is null)
         {
-            string endDate = DateTime.Today.AddDays(DefaultTrialDays).ToString(DateFormat);
+            string endDate = GetOffsetIsoDate(DefaultTrialDays);
             await SaveLocalSubscriptionAsync(TrialPlanName, today, endDate, true, today);
             return new SubscriptionCheckResult { IsAllowed = true, IsFromServer = false, Status = TrialPlanName, StartDate = today, EndDate = endDate };
         }
@@ -521,22 +539,21 @@ public class CloudSyncService
         // نمنع الدخول إذا كان الحساب موقوفًا في آخر تحديث من الخادم.
         if (!latestSub.IsActive)
         {
-            throw new InvalidOperationException("تم إيقاف حساب المتجر مؤقتًا. يرجى الاتصال بالإنترنت للتحديث أو التواصل مع الإدارة.");
+            throw new InvalidOperationException($"انتهى أو أُوقف اشتراك المتجر. يرجى الاتصال بالإنترنت للتحديث أو التواصل مع الدعم الفني على الرقم {SupportContactPhone}.");
         }
 
-        // نمنع الدخول إذا أرجع المستخدم تاريخ الجوال للخلف قبل آخر تاريخ فتح مسجل.
-        if (!string.IsNullOrWhiteSpace(latestSub.LastCheckDate) &&
-            string.CompareOrdinal(today, latestSub.LastCheckDate) < 0)
+        // نمنع الدخول أوفلاين إذا أرجع المستخدم تاريخ الجوال للخلف قبل آخر تاريخ فتح مسجل.
+        string lastCheckDate = NormalizeIsoDate(latestSub.LastCheckDate);
+        if (!string.IsNullOrWhiteSpace(lastCheckDate) &&
+            string.CompareOrdinal(today, lastCheckDate) < 0)
         {
-            throw new InvalidOperationException("تم اكتشاف تغيير في تاريخ الجهاز للخلف. يرجى ضبط التاريخ الصحيح ثم المحاولة مجددًا.");
+            throw new InvalidOperationException("تم اكتشاف تغيير في تاريخ الجهاز للخلف. يرجى ضبط التاريخ الصحيح أو الاتصال بالإنترنت للتحديث ثم المحاولة مجددًا.");
         }
 
-        // نمنع الدخول إذا تجاوز تاريخ اليوم تاريخ انتهاء الاشتراك المحلي (لا ينطبق على Lifetime).
-        if (!IsLifetimePlan(latestSub.PlanType) &&
-            !string.IsNullOrWhiteSpace(latestSub.EndDate) &&
-            string.CompareOrdinal(today, latestSub.EndDate) > 0)
+        // نمنع الدخول إذا تساوى تاريخ البدء مع الانتهاء أو تجاوز اليوم تاريخ انتهاء الاشتراك المحلي.
+        if (IsSubscriptionExpired(latestSub.PlanType, latestSub.StartDate, latestSub.EndDate, today))
         {
-            throw new InvalidOperationException("انتهت صلاحية اشتراكك. يرجى الاتصال بالإنترنت للتحديث أو التواصل مع الإدارة للتجديد.");
+            throw new InvalidOperationException($"انتهت صلاحية اشتراكك. يرجى الاتصال بالإنترنت للتحديث أو التواصل مع الدعم الفني على الرقم {SupportContactPhone} للاشتراك.");
         }
 
         // نحدّث آخر تاريخ فتح محلي ونسمح بالدخول أوفلاين.
@@ -620,7 +637,7 @@ public class CloudSyncService
         {
             Success = true,
             FileName = result.FileName ?? string.Empty,
-            UploadedAt = result.UploadedAt ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+            UploadedAt = result.UploadedAt ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
         };
     }
 
@@ -664,6 +681,11 @@ public class CloudSyncService
     {
         using JsonDocument doc = JsonDocument.Parse(json);
         JsonElement root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
         return new ScriptSubscriptionResponse
         {
             Ok = TryGetBool(root, "ok"),
@@ -683,6 +705,11 @@ public class CloudSyncService
     {
         using JsonDocument doc = JsonDocument.Parse(json);
         JsonElement root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
         return new ScriptBackupResponse
         {
             Ok = TryGetBool(root, "ok"),
@@ -736,9 +763,79 @@ public class CloudSyncService
         await SaveLocalSubscriptionAsync(planType, startDate, endDate, isActive, lastCheckDate);
     }
 
+    private static string GetTodayIsoDate()
+    {
+        return DateTime.Today.ToString(DateFormat, CultureInfo.InvariantCulture);
+    }
+
+    private static string GetOffsetIsoDate(int daysOffset)
+    {
+        return DateTime.Today.AddDays(daysOffset).ToString(DateFormat, CultureInfo.InvariantCulture);
+    }
+
+    private static string NormalizeStatus(string? status)
+    {
+        return string.IsNullOrWhiteSpace(status) ? TrialPlanName : status.Trim();
+    }
+
+    private static string NormalizeIsoDate(string? rawDate)
+    {
+        return string.IsNullOrWhiteSpace(rawDate)
+            ? string.Empty
+            : DigitNormalizer.NormalizeToEnglishDigits(rawDate.Trim());
+    }
+
+    private static string NormalizeIsoDateOrDefault(string? rawDate, string fallbackDate)
+    {
+        string normalized = NormalizeIsoDate(rawDate);
+        return string.IsNullOrEmpty(normalized) ? fallbackDate : normalized;
+    }
+
+    private static string ResolveServerEndDate(string status, string? rawEndDate)
+    {
+        if (IsLifetimePlan(status))
+        {
+            return string.Empty;
+        }
+
+        return NormalizeIsoDate(rawEndDate);
+    }
+
     private static bool IsLifetimePlan(string? planType)
     {
         return string.Equals(planType?.Trim(), "Lifetime", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// يتحقق هل تساوى تاريخ البدء مع تاريخ الانتهاء (أو كان الانتهاء أقدم من البدء) لخطة غير Lifetime.
+    /// </summary>
+    private static bool IsStartEqualOrAfterEnd(string? startDate, string? endDate)
+    {
+        string normalizedStart = NormalizeIsoDate(startDate);
+        string normalizedEnd = NormalizeIsoDate(endDate);
+        return !string.IsNullOrEmpty(normalizedStart)
+            && !string.IsNullOrEmpty(normalizedEnd)
+            && string.CompareOrdinal(normalizedEnd, normalizedStart) <= 0;
+    }
+
+    /// <summary>
+    /// يحدد ما إذا كان الاشتراك منتهيًا: إما بتساوي تاريخ البدء مع الانتهاء أو بتجاوز اليوم لتاريخ الانتهاء.
+    /// </summary>
+    private static bool IsSubscriptionExpired(string? planType, string? startDate, string? endDate, string today)
+    {
+        if (IsLifetimePlan(planType))
+        {
+            return false;
+        }
+
+        string normalizedEnd = NormalizeIsoDate(endDate);
+        if (string.IsNullOrEmpty(normalizedEnd))
+        {
+            return false;
+        }
+
+        return IsStartEqualOrAfterEnd(startDate, normalizedEnd)
+            || string.CompareOrdinal(today, normalizedEnd) > 0;
     }
 
     /// <summary>
@@ -781,10 +878,10 @@ public class CloudSyncService
         return reason switch
         {
             "duplicate_phone" => "رقم الهاتف مسجل مسبقاً لمتجر آخر، يرجى استخدام رقم آخر أو استيراد نسختك الاحتياطية.",
-            "suspended" => "تم إيقاف حساب المتجر مؤقتًا من قبل الإدارة. يرجى التواصل مع الدعم الفني.",
-            "expired" => "انتهت صلاحية اشتراكك. يرجى التواصل مع الإدارة لتجديد الاشتراك.",
-            "device_mismatch" => "هذا الحساب مربوط حاليًا بجهاز آخر. يرجى التواصل مع الإدارة لنقل الحساب.",
-            _ => "تعذّر التحقق من صلاحية الاشتراك حاليًا. يرجى التواصل مع الإدارة."
+            "suspended" => $"تم إيقاف حساب المتجر مؤقتًا من قبل الإدارة. يرجى التواصل مع الدعم الفني على الرقم {SupportContactPhone}.",
+            "expired" => $"انتهت صلاحية اشتراكك. يرجى التواصل مع الدعم الفني على الرقم {SupportContactPhone} للاشتراك وتفعيل الحساب.",
+            "device_mismatch" => $"هذا الحساب مربوط حاليًا بجهاز آخر. يرجى التواصل مع الدعم الفني على الرقم {SupportContactPhone} لنقل الحساب.",
+            _ => $"تعذّر التحقق من صلاحية الاشتراك حاليًا. يرجى التواصل مع الدعم الفني على الرقم {SupportContactPhone}."
         };
     }
 
@@ -793,12 +890,13 @@ public class CloudSyncService
     /// </summary>
     private static SubscriptionSummary BuildSubscriptionSummary(Subscription sub)
     {
-        bool isLifetime = IsLifetimePlan(sub.PlanType) || string.IsNullOrWhiteSpace(sub.EndDate);
+        bool isLifetime = IsLifetimePlan(sub.PlanType);
         bool isActive = sub.IsActive;
         bool isExpired = false;
         bool isExpiringSoon = false;
         string remainingText;
         string statusBadge;
+        string normalizedEnd = NormalizeIsoDate(sub.EndDate);
 
         if (!isActive)
         {
@@ -810,8 +908,14 @@ public class CloudSyncService
             statusBadge = "مدى الحياة";
             remainingText = "مدى الحياة";
         }
-        else if (DateTime.TryParseExact(sub.EndDate, DateFormat, System.Globalization.CultureInfo.InvariantCulture,
-                     System.Globalization.DateTimeStyles.None, out DateTime endDateValue))
+        else if (IsStartEqualOrAfterEnd(sub.StartDate, normalizedEnd))
+        {
+            isExpired = true;
+            statusBadge = "منتهي";
+            remainingText = "منتهي";
+        }
+        else if (DateTime.TryParseExact(normalizedEnd, DateFormat, CultureInfo.InvariantCulture,
+                     DateTimeStyles.None, out DateTime endDateValue))
         {
             int daysLeft = (endDateValue.Date - DateTime.Today).Days;
             if (daysLeft < 0)
@@ -852,7 +956,7 @@ public class CloudSyncService
             PlanDisplayName = MapPlanDisplayName(sub.PlanType, isLifetime),
             StatusBadgeText = statusBadge,
             StartDate = string.IsNullOrWhiteSpace(sub.StartDate) ? "غير محدد" : sub.StartDate,
-            EndDateDisplay = isLifetime ? "مدى الحياة" : sub.EndDate,
+            EndDateDisplay = isLifetime ? "مدى الحياة" : (string.IsNullOrEmpty(normalizedEnd) ? "غير محدد" : normalizedEnd),
             RemainingDaysText = remainingText,
             IsLifetime = isLifetime,
             IsActive = isActive,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using DebtAman.Data.Models;
@@ -25,20 +26,214 @@ public class StatementPdfService
     private const int MaxRowsMiddlePageNoSummary = 16;
     private const int MaxRowsLastPageWithSummary = 13;
 
+    // الحد الأقصى لعدد الحركات في ملف PDF واحد (12 + 5×16 + 13 = 105 حركة = 7 صفحات كحد أقصى)
+    // لضمان البقاء دائمًا تحت حد 10 صفحات في PdfDocument على أندرويد بدون أي صفحات فارغة.
+    private const int MaxTransactionsPerPdfFile = 105;
+
+    // عدد الصفحات في كل دفعة WebView واحدة على أندرويد (لتفادي حد ارتفاع Skia 32,767px).
+    private const int PagesPerHtmlBatch = 4;
+
     /// <summary>
     /// يبني نص HTML الكامل لكشف حساب العميل مقسمًا إلى صفحات A4 جاهزة للتحويل إلى PDF على أندرويد وويندوز.
     /// </summary>
     public string BuildStatementHtml(StatementPdfData data, string? cairoRegularBase64 = null, string? cairoBoldBase64 = null)
     {
-        // نجهّز الصفوف مع الرصيد التراكمي من الأقدم للأحدث ثم نقسّمها على صفحات A4.
         List<StatementRowEntry> allRows = BuildRowsWithRunningBalance(data.Transactions);
         List<List<StatementRowEntry>> pages = PaginateRows(allRows);
+        string logoDataUri = BuildLogoDataUri(data.LogoBytes);
+
+        return BuildHtmlDocumentForPages(data, logoDataUri, pages, cairoRegularBase64, cairoBoldBase64, partTitleSuffix: null);
+    }
+
+    /// <summary>
+    /// يقسّم كشف حساب العميل تلقائيًا إلى ملفات PDF مستقلة بحد أقصى 7 صفحات (105 حركة) لكل ملف،
+    /// مع الحفاظ على استمرارية الرصيد التراكمي وتقسيم كل ملف إلى دفعات WebView (حتى 4 صفحات للدفعة).
+    /// </summary>
+    public List<StatementPdfPart> BuildStatementParts(
+        StatementPdfData data,
+        string safeCustomerName,
+        string? cairoRegularBase64 = null,
+        string? cairoBoldBase64 = null)
+    {
+        List<StatementRowEntry> allRows = BuildRowsWithRunningBalance(data.Transactions);
+        string logoDataUri = BuildLogoDataUri(data.LogoBytes);
+        string timestamp = data.GeneratedAt.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+
+        // نقسّم الصفوف إلى شرائح لا تتجاوز 105 حركة لكل ملف (حتى 7 صفحات كحد أقصى).
+        List<(int StartIndex, List<StatementRowEntry> Rows)> chunks = SplitRowsIntoFileChunks(allRows);
+        int totalParts = chunks.Count;
+        var parts = new List<StatementPdfPart>(totalParts);
+
+        for (int i = 0; i < totalParts; i++)
+        {
+            int partNumber = i + 1;
+            (int startIndex, List<StatementRowEntry> partRows) = chunks[i];
+            parts.Add(BuildSingleStatementPart(
+                data,
+                safeCustomerName,
+                timestamp,
+                logoDataUri,
+                cairoRegularBase64,
+                cairoBoldBase64,
+                partNumber,
+                totalParts,
+                startIndex,
+                partRows));
+        }
+
+        return parts;
+    }
+
+    private static List<(int StartIndex, List<StatementRowEntry> Rows)> SplitRowsIntoFileChunks(List<StatementRowEntry> allRows)
+    {
+        if (allRows.Count == 0)
+        {
+            return [(0, new List<StatementRowEntry>())];
+        }
+
+        var chunks = new List<(int, List<StatementRowEntry>)>();
+        for (int index = 0; index < allRows.Count; index += MaxTransactionsPerPdfFile)
+        {
+            int take = Math.Min(MaxTransactionsPerPdfFile, allRows.Count - index);
+            chunks.Add((index, allRows.GetRange(index, take)));
+        }
+
+        return chunks;
+    }
+
+    private static StatementPdfPart BuildSingleStatementPart(
+        StatementPdfData data,
+        string safeCustomerName,
+        string timestamp,
+        string logoDataUri,
+        string? cairoRegularBase64,
+        string? cairoBoldBase64,
+        int partNumber,
+        int totalParts,
+        int startIndex,
+        List<StatementRowEntry> partRows)
+    {
+        List<List<StatementRowEntry>> pages = PaginateRows(partRows);
+        StatementPdfData partData = BuildPartSummaryData(data, partRows, totalParts);
+        string? titleSuffix = totalParts > 1 ? $" — الجزء {partNumber} من {totalParts}" : null;
+
+        // نبني دفعات WebView (كل دفعة حتى 4 صفحات) للرسم الآمن على أندرويد.
+        List<string> htmlBatches = BuildHtmlBatchesForPages(
+            partData, logoDataUri, pages, cairoRegularBase64, cairoBoldBase64, titleSuffix);
+        string fullHtml = BuildHtmlDocumentForPages(
+            partData, logoDataUri, pages, cairoRegularBase64, cairoBoldBase64, titleSuffix);
+
+        int fromNumber = partRows.Count > 0 ? startIndex + 1 : 0;
+        int toNumber = startIndex + partRows.Count;
+        string displayTitle = totalParts > 1 ? $"كشف الحساب — الجزء {partNumber}" : "كشف حساب العميل";
+        string subtitle = partRows.Count > 0
+            ? $"{partRows.Count} حركة ({fromNumber} – {toNumber}) • {pages.Count} صفحات"
+            : "لا توجد حركات في هذه الفترة";
+        string fileName = totalParts > 1
+            ? $"كشف_حساب_{safeCustomerName}_الجزء_{partNumber}_{timestamp}.pdf"
+            : $"كشف_حساب_{safeCustomerName}_{timestamp}.pdf";
+
+        return new StatementPdfPart
+        {
+            PartNumber = partNumber,
+            TotalParts = totalParts,
+            PageCount = pages.Count,
+            DisplayTitle = displayTitle,
+            Subtitle = subtitle,
+            SuggestedFileName = fileName,
+            HtmlBatches = htmlBatches,
+            FullHtml = fullHtml
+        };
+    }
+
+    private static StatementPdfData BuildPartSummaryData(
+        StatementPdfData source,
+        List<StatementRowEntry> partRows,
+        int totalParts)
+    {
+        if (totalParts <= 1)
+        {
+            return source;
+        }
+
+        decimal partInvoices = partRows.Where(r => r.IsInvoice).Sum(r => r.Item.Amount);
+        decimal partPayments = partRows.Where(r => !r.IsInvoice).Sum(r => r.Item.Amount);
+        decimal endingBalance = partRows.Count > 0 ? partRows[^1].RunningBalance : source.NetBalance;
+
+        return new StatementPdfData
+        {
+            StoreName = source.StoreName,
+            StorePhone = source.StorePhone,
+            CustomerName = source.CustomerName,
+            CustomerPhone = source.CustomerPhone,
+            PeriodFromText = source.PeriodFromText,
+            PeriodToText = source.PeriodToText,
+            IsUnpaidOnly = source.IsUnpaidOnly,
+            GeneratedAt = source.GeneratedAt,
+            Transactions = source.Transactions,
+            TotalInvoices = partInvoices,
+            TotalPayments = partPayments,
+            NetBalance = endingBalance,
+            LogoBytes = source.LogoBytes,
+            DetailedInvoiceSummaries = source.DetailedInvoiceSummaries
+        };
+    }
+
+    private static List<string> BuildHtmlBatchesForPages(
+        StatementPdfData data,
+        string logoDataUri,
+        List<List<StatementRowEntry>> pages,
+        string? cairoRegularBase64,
+        string? cairoBoldBase64,
+        string? partTitleSuffix)
+    {
         int totalPages = pages.Count;
+        var batches = new List<string>();
 
-        string logoDataUri = data.LogoBytes is { Length: > 0 }
-            ? $"data:image/png;base64,{Convert.ToBase64String(data.LogoBytes)}"
-            : string.Empty;
+        for (int start = 0; start < totalPages; start += PagesPerHtmlBatch)
+        {
+            int count = Math.Min(PagesPerHtmlBatch, totalPages - start);
+            var sb = CreateDocumentHeaderBuilder(cairoRegularBase64, cairoBoldBase64);
 
+            for (int offset = 0; offset < count; offset++)
+            {
+                int pageIndex = start + offset;
+                bool isFirstPage = pageIndex == 0;
+                bool isLastPage = pageIndex == totalPages - 1;
+                AppendPageHtml(sb, data, logoDataUri, pages[pageIndex], pageIndex + 1, totalPages, isFirstPage, isLastPage, partTitleSuffix);
+            }
+
+            sb.AppendLine("</body></html>");
+            batches.Add(sb.ToString());
+        }
+
+        return batches;
+    }
+
+    private static string BuildHtmlDocumentForPages(
+        StatementPdfData data,
+        string logoDataUri,
+        List<List<StatementRowEntry>> pages,
+        string? cairoRegularBase64,
+        string? cairoBoldBase64,
+        string? partTitleSuffix)
+    {
+        int totalPages = pages.Count;
+        var sb = CreateDocumentHeaderBuilder(cairoRegularBase64, cairoBoldBase64);
+
+        for (int pageIndex = 0; pageIndex < totalPages; pageIndex++)
+        {
+            bool isFirstPage = pageIndex == 0;
+            bool isLastPage = pageIndex == totalPages - 1;
+            AppendPageHtml(sb, data, logoDataUri, pages[pageIndex], pageIndex + 1, totalPages, isFirstPage, isLastPage, partTitleSuffix);
+        }
+
+        sb.AppendLine("</body></html>");
+        return sb.ToString();
+    }
+
+    private static StringBuilder CreateDocumentHeaderBuilder(string? cairoRegularBase64, string? cairoBoldBase64)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("<!DOCTYPE html>");
         sb.AppendLine("<html lang=\"ar\" dir=\"rtl\">");
@@ -50,16 +245,14 @@ public class StatementPdfService
         sb.AppendLine("</style>");
         sb.AppendLine("</head>");
         sb.AppendLine("<body>");
+        return sb;
+    }
 
-        for (int pageIndex = 0; pageIndex < totalPages; pageIndex++)
-        {
-            bool isFirstPage = pageIndex == 0;
-            bool isLastPage = pageIndex == totalPages - 1;
-            AppendPageHtml(sb, data, logoDataUri, pages[pageIndex], pageIndex + 1, totalPages, isFirstPage, isLastPage);
-        }
-
-        sb.AppendLine("</body></html>");
-        return sb.ToString();
+    private static string BuildLogoDataUri(byte[]? logoBytes)
+    {
+        return logoBytes is { Length: > 0 }
+            ? $"data:image/png;base64,{Convert.ToBase64String(logoBytes)}"
+            : string.Empty;
     }
 
     /// <summary>
@@ -126,7 +319,8 @@ public class StatementPdfService
         int pageNumber,
         int totalPages,
         bool isFirstPage,
-        bool isLastPage)
+        bool isLastPage,
+        string? partTitleSuffix = null)
     {
         string pageClass = isLastPage ? "pdf-page last-page" : "pdf-page";
         sb.AppendLine($"<div class=\"{pageClass}\">");
@@ -138,7 +332,7 @@ public class StatementPdfService
         // 2. في الصفحة الأولى فقط: شريط «كشف حساب» + بطاقتي بيانات العميل وفترة الكشف + عنوان الحركات.
         if (isFirstPage)
         {
-            AppendFirstPageIntro(sb, data);
+            AppendFirstPageIntro(sb, data, partTitleSuffix);
         }
 
         // 3. جدول الحركات (مع تكرار أسماء الأعمدة في بداية كل صفحة).
@@ -191,12 +385,16 @@ public class StatementPdfService
         sb.AppendLine("    </div>");
     }
 
-    private static void AppendFirstPageIntro(StringBuilder sb, StatementPdfData data)
+    private static void AppendFirstPageIntro(StringBuilder sb, StatementPdfData data, string? partTitleSuffix = null)
     {
+        string bannerTitle = string.IsNullOrEmpty(partTitleSuffix)
+            ? "كشف حساب"
+            : $"كشف حساب{Escape(partTitleSuffix)}";
+
         // الشريط الكحلي الرئيسي.
         sb.AppendLine("    <div class=\"banner\">");
-        sb.AppendLine("      <div class=\"banner-title\">كشف حساب</div>");
-        sb.AppendLine($"      <div class=\"banner-date\">تاريخ الإصدار: {data.GeneratedAt:yyyy-MM-dd &bull; HH:mm}</div>");
+        sb.AppendLine($"      <div class=\"banner-title\">{bannerTitle}</div>");
+        sb.AppendLine($"      <div class=\"banner-date\">تاريخ الإصدار: {data.GeneratedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} &bull; {data.GeneratedAt.ToString("HH:mm", CultureInfo.InvariantCulture)}</div>");
         sb.AppendLine("    </div>");
 
         // بطاقتا بيانات العميل وفترة الكشف.

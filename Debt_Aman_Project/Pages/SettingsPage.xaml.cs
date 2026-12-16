@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
@@ -29,6 +30,7 @@ public partial class SettingsPage : ContentPage
     private readonly AllDebtsReportPdfService _allDebtsReportPdfService;
     private TemplateKind _activeTemplate = TemplateKind.Receipt;
     private bool _isCloudSyncing;
+    private bool _isLocalBackingUp;
     private bool _isRefreshingSubscription;
     private bool _isExportingAllDebtsPdf;
     private bool _isDownloadingAllReports;
@@ -222,10 +224,39 @@ public partial class SettingsPage : ContentPage
         _activeTemplate = kind;
         UpdateTemplateTabsStyle(kind);
 
-        (string title, string key, string defaultValue, string[] variables) = GetTemplateConfig(kind);
+        (string title, string _, string _, string[] variables) = GetTemplateConfig(kind);
+        string currentTemplate = GetStoredTemplate(kind);
         TemplateTitleLabel.Text = title;
-        TemplateEditor.Text = Preferences.Default.Get(key, defaultValue);
+        PopupTemplateTitleLabel.Text = title;
+        TemplatePreviewLabel.Text = currentTemplate;
+        TemplateEditor.Text = currentTemplate;
         BuildVariableChips(variables);
+    }
+
+    private static string GetStoredTemplate(TemplateKind kind)
+    {
+        return kind switch
+        {
+            TemplateKind.Invoice => MessageTemplateStore.GetInvoiceTemplate(),
+            TemplateKind.Customer => MessageTemplateStore.GetCustomerTemplate(),
+            _ => MessageTemplateStore.GetReceiptTemplate()
+        };
+    }
+
+    private void OnOpenTemplateEditorTapped(object? sender, TappedEventArgs e)
+    {
+        (string title, _, _, string[] variables) = GetTemplateConfig(_activeTemplate);
+        PopupTemplateTitleLabel.Text = title;
+        TemplateEditor.Text = GetStoredTemplate(_activeTemplate);
+        BuildVariableChips(variables);
+        TemplateEditorOverlay.IsVisible = true;
+        KeyboardHelper.FocusWithKeyboard(TemplateEditor);
+    }
+
+    private void OnCloseTemplateEditorTapped(object? sender, TappedEventArgs e)
+    {
+        TemplateEditorOverlay.IsVisible = false;
+        KeyboardHelper.HideKeyboard(TemplateEditor);
     }
 
     /// <summary>
@@ -363,7 +394,9 @@ public partial class SettingsPage : ContentPage
     private async void OnPasswordChangedSuccess(object? sender, EventArgs e)
     {
         ChangePasswordOverlay.IsVisible = false;
-        await DisplayAlertAsync("تم بنجاح", "تم تغيير الرمز السري بنجاح.", "حسناً");
+        await SafeUiHelper.RunSafeAsync(
+            () => DisplayAlertAsync("تم بنجاح", "تم تغيير الرمز السري بنجاح.", "حسناً"),
+            nameof(OnPasswordChangedSuccess));
     }
 
     private void OnChangePasswordCancelled(object? sender, EventArgs e)
@@ -385,6 +418,13 @@ public partial class SettingsPage : ContentPage
             return true;
         }
 
+        if (TemplateEditorOverlay.IsVisible)
+        {
+            TemplateEditorOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard(TemplateEditor);
+            return true;
+        }
+
         if (ChangePasswordOverlay.IsVisible)
         {
             ChangePasswordOverlay.IsVisible = false;
@@ -394,7 +434,7 @@ public partial class SettingsPage : ContentPage
 
         // نعيد التاجر إلى شاشة العملاء الرئيسية فورًا عند ضغط زر الرجوع بدل إغلاق التطبيق مع حذف ملفات التقارير المؤقتة.
         ClearGeneratedAllDebtsFiles();
-        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage", false));
+        Dispatcher.Dispatch(() => _ = SafeUiHelper.GoToRouteSafeAsync("//ClientsPage", false));
         return true;
     }
 
@@ -403,8 +443,8 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async void OnCloudSyncTapped(object? sender, TappedEventArgs e)
     {
-        // نمنع تكرار الرفع إذا كانت هناك عملية مزامنة جارية.
-        if (_isCloudSyncing)
+        // نمنع تكرار الرفع أو تداخله مع النسخ المحلي الجاري.
+        if (_isCloudSyncing || _isLocalBackingUp)
         {
             return;
         }
@@ -430,6 +470,15 @@ public partial class SettingsPage : ContentPage
             LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
             await DisplayAlertAsync("تمت المزامنة السحابية", "تم حفظ نسخة من حساباتك على الإنترنت بنجاح.", "حسناً");
         }
+        catch (Exception ex)
+        {
+            // نعيد التاريخ السابق ونعرض رسالة خطأ واضحة دون السماح بإغلاق التطبيق.
+            Debug.WriteLine($"فشلت المزامنة السحابية: {ex}");
+            LastBackupLabel.Text = previousDate;
+            await SafeUiHelper.RunSafeAsync(
+                () => DisplayAlertAsync("تنبيه", "تعذّر إتمام المزامنة السحابية. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.", "حسناً"),
+                nameof(OnCloudSyncTapped));
+        }
         finally
         {
             _isCloudSyncing = false;
@@ -437,30 +486,83 @@ public partial class SettingsPage : ContentPage
     }
 
     /// <summary>
-    /// ينشئ نسخة احتياطية حقيقية وآمنة لقاعدة بيانات SQLite ويفتح نافذة المشاركة لحفظها.
+    /// ينشئ نسخة احتياطية حقيقية ومتحقّق من سلامتها لقاعدة بيانات SQLite ثم يفتح نافذة المشاركة لحفظها.
+    /// يفصل بين فشل إنشاء النسخة (يعرض خطأ صريحًا) وفشل نافذة المشاركة فقط (بعد التحقق من نجاح حفظ الملف).
     /// </summary>
     private async void OnLocalBackupTapped(object? sender, TappedEventArgs e)
     {
+        if (_isLocalBackingUp || _isCloudSyncing)
+        {
+            return;
+        }
+
+        _isLocalBackingUp = true;
+        string previousDate = LastBackupLabel.Text;
+        LastBackupLabel.Text = "جاري إنشاء نسخة احتياطية...";
+
         try
         {
-            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmm");
+            string? backupPath = await TryCreateVerifiedLocalBackupAsync(previousDate);
+            if (string.IsNullOrEmpty(backupPath))
+            {
+                return;
+            }
+
+            await ShareVerifiedLocalBackupAsync(backupPath);
+        }
+        finally
+        {
+            _isLocalBackingUp = false;
+        }
+    }
+
+    /// <summary>
+    /// ينشئ ملف النسخة الاحتياطية ويتحقق من سلامته؛ يعيد null ويعرض رسالة خطأ واضحة عند أي فشل.
+    /// </summary>
+    private async Task<string?> TryCreateVerifiedLocalBackupAsync(string previousDate)
+    {
+        try
+        {
+            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string backupPath = System.IO.Path.Combine(FileSystem.AppDataDirectory, "Backups", $"debt_aman_backup_{timestamp}.db");
 
             await _storeService.CreateLocalBackupAsync(backupPath);
 
-            string displayDate = DateTime.Now.ToString("yyyy-MM-dd  HH:mm");
+            string displayDate = DateTime.Now.ToString("yyyy-MM-dd  HH:mm", CultureInfo.InvariantCulture);
             BackupSyncPreferences.MarkLocalBackupSucceeded(displayDate);
             LastBackupLabel.Text = displayDate;
+            return backupPath;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"فشل إنشاء النسخة الاحتياطية المحلية: {ex}");
+            LastBackupLabel.Text = previousDate;
+            await SafeUiHelper.RunSafeAsync(
+                () => DisplayAlertAsync("فشل النسخ الاحتياطي", "تعذّر إنشاء النسخة الاحتياطية. تأكد من توفر مساحة كافية في الجوال وحاول مرة أخرى.", "حسناً"),
+                nameof(TryCreateVerifiedLocalBackupAsync));
+            return null;
+        }
+    }
 
+    /// <summary>
+    /// يفتح نافذة مشاركة ملف النسخة الاحتياطية بعد التأكد الفعلي من إنشائه وسلامته.
+    /// </summary>
+    private async Task ShareVerifiedLocalBackupAsync(string backupPath)
+    {
+        try
+        {
             await Share.Default.RequestAsync(new ShareFileRequest
             {
                 Title = "حفظ نسخة احتياطية — أمان الديون",
                 File = new ShareFile(backupPath)
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            await DisplayAlertAsync("تنبيه", "تم حفظ نسخة من حساباتك داخل الجوال بنجاح.", "حسناً");
+            Debug.WriteLine($"تعذّر فتح نافذة مشاركة النسخة المحلية: {ex.Message}");
+            await SafeUiHelper.RunSafeAsync(
+                () => DisplayAlertAsync("تم الحفظ محليًا", "تم إنشاء النسخة الاحتياطية والتحقق من سلامتها داخل الجوال، لكن تعذّر فتح نافذة المشاركة.", "حسناً"),
+                nameof(ShareVerifiedLocalBackupAsync));
         }
     }
 
@@ -472,25 +574,35 @@ public partial class SettingsPage : ContentPage
 
     private async void OnSaveTemplateTapped(object? sender, TappedEventArgs e)
     {
-        (_, string key, _, _) = GetTemplateConfig(_activeTemplate);
-        string text = (TemplateEditor.Text ?? string.Empty).Trim();
-
-        if (string.IsNullOrEmpty(text))
+        await SafeUiHelper.RunSafeAsync(async () =>
         {
-            await DisplayAlertAsync("تنبيه", "لا يمكن حفظ قالب فارغ. اكتب نص الرسالة أو استعد الافتراضي.", "حسناً");
-            return;
-        }
+            (_, string key, _, _) = GetTemplateConfig(_activeTemplate);
+            string text = (TemplateEditor.Text ?? string.Empty).Trim();
 
-        Preferences.Default.Set(key, text);
-        await DisplayAlertAsync("تم الحفظ", "تم حفظ قالب الرسالة بنجاح.", "حسناً");
+            if (string.IsNullOrEmpty(text))
+            {
+                await DisplayAlertAsync("تنبيه", "لا يمكن حفظ قالب فارغ. اكتب نص الرسالة أو استعد الافتراضي.", "حسناً");
+                return;
+            }
+
+            Preferences.Default.Set(key, text);
+            TemplatePreviewLabel.Text = text;
+            TemplateEditorOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard(TemplateEditor);
+            await DisplayAlertAsync("تم الحفظ", "تم حفظ قالب الرسالة بنجاح.", "حسناً");
+        }, nameof(OnSaveTemplateTapped), this, "تعذّر حفظ قالب الرسالة.");
     }
 
     private async void OnResetTemplateTapped(object? sender, TappedEventArgs e)
     {
-        (_, string key, string defaultText, _) = GetTemplateConfig(_activeTemplate);
-        Preferences.Default.Remove(key);
-        TemplateEditor.Text = defaultText;
-        await DisplayAlertAsync("تمت الاستعادة", "تمت استعادة نص القالب الافتراضي.", "حسناً");
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            (_, string key, string defaultText, _) = GetTemplateConfig(_activeTemplate);
+            Preferences.Default.Remove(key);
+            TemplateEditor.Text = defaultText;
+            TemplatePreviewLabel.Text = defaultText;
+            await DisplayAlertAsync("تمت الاستعادة", "تمت استعادة نص القالب الافتراضي.", "حسناً");
+        }, nameof(OnResetTemplateTapped), this, "تعذّر استعادة القالب الافتراضي.");
     }
 
     /// <summary>
@@ -498,11 +610,14 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async void OnLogoutTapped(object? sender, TappedEventArgs e)
     {
-        bool confirmed = await DisplayAlertAsync("تسجيل الخروج", "هل تريد قفل التطبيق وتسجيل الخروج؟", "نعم", "إلغاء");
-        if (confirmed)
+        await SafeUiHelper.RunSafeAsync(async () =>
         {
-            await Shell.Current.GoToAsync("//LoginPage");
-        }
+            bool confirmed = await DisplayAlertAsync("تسجيل الخروج", "هل تريد قفل التطبيق وتسجيل الخروج؟", "نعم", "إلغاء");
+            if (confirmed)
+            {
+                await SafeUiHelper.GoToRouteSafeAsync("//LoginPage");
+            }
+        }, nameof(OnLogoutTapped));
     }
 
     /// <summary>
@@ -533,45 +648,50 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async void OnDeleteAccountTapped(object? sender, TappedEventArgs e)
     {
-        if (_isCloudSyncing)
+        if (_isCloudSyncing || _isLocalBackingUp)
         {
             return;
         }
 
-        bool confirmed = await DisplayAlertAsync(
-            "تأكيد حذف الحساب",
-            "سيتم أولاً رفع نسخة احتياطية من قاعدة بياناتك إلى السحابة (يتطلب اتصالاً بالإنترنت)، ثم حذف الحساب وجميع البيانات من هذا الجهاز نهائيًا. هل تريد المتابعة؟",
-            "نعم، احذف الحساب",
-            "إلغاء");
-
-        if (!confirmed)
-        {
-            return;
-        }
-
+        // نقفل الحارس قبل عرض نافذة التأكيد لمنع فتح نافذتي حذف متداخلتين بالضغط السريع.
         _isCloudSyncing = true;
         string previousDate = LastBackupLabel.Text;
-        LastBackupLabel.Text = "جاري رفع النسخة وحذف الحساب...";
 
         try
         {
+            bool confirmed = await DisplayAlertAsync(
+                "تأكيد حذف الحساب",
+                "سيتم أولاً رفع نسخة احتياطية من قاعدة بياناتك إلى السحابة (يتطلب اتصالاً بالإنترنت)، ثم حذف الحساب وجميع البيانات من هذا الجهاز نهائيًا. هل تريد المتابعة؟",
+                "نعم، احذف الحساب",
+                "إلغاء");
+
+            if (!confirmed)
+            {
+                return;
+            }
+
+            LastBackupLabel.Text = "جاري رفع النسخة وحذف الحساب...";
+
             // يرفع القاعدة أولاً إلى Drive، ولا يحذف أي بيانات محلية إذا تعذّر الاتصال أو الرفع.
             await _cloudSyncService.DeleteAccountAfterCloudBackupAsync(FileSystem.CacheDirectory);
 
             // نمسح تاريخ آخر مزامنة محلي ونعيد التاجر إلى شاشة تسجيل حساب جديد.
             BackupSyncPreferences.Clear();
             await DisplayAlertAsync("تم حذف الحساب", "تم رفع نسخة احتياطية من قاعدة بياناتك بنجاح وحذف الحساب وجميع البيانات من هذا الجهاز.", "حسناً");
-            await Shell.Current.GoToAsync("//RegisterPage");
+            await SafeUiHelper.GoToRouteSafeAsync("//RegisterPage");
         }
         catch (InvalidOperationException ex)
         {
             LastBackupLabel.Text = previousDate;
             await DisplayAlertAsync("تنبيه", ex.Message, "حسناً");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine($"تعذّر حذف الحساب بعد المزامنة: {ex}");
             LastBackupLabel.Text = previousDate;
-            await DisplayAlertAsync("تنبيه", "يرجى تشغيل الإنترنت أولاً لحفظ نسخة من حساباتك قبل حذف الحساب.", "حسناً");
+            await SafeUiHelper.RunSafeAsync(
+                () => DisplayAlertAsync("تنبيه", "يرجى تشغيل الإنترنت أولاً لحفظ نسخة من حساباتك قبل حذف الحساب.", "حسناً"),
+                nameof(OnDeleteAccountTapped));
         }
         finally
         {
@@ -791,7 +911,9 @@ public partial class SettingsPage : ContentPage
         });
 
         var openTap = new TapGestureRecognizer();
-        openTap.Tapped += async (_, _) => await OpenSpecificPdfAsync(file.CacheFilePath, file.DisplayTitle);
+        openTap.Tapped += async (_, _) => await SafeUiHelper.RunSafeAsync(
+            () => OpenSpecificPdfAsync(file.CacheFilePath, file.DisplayTitle),
+            nameof(OpenSpecificPdfAsync));
         infoStack.GestureRecognizers.Add(openTap);
 
         Border downloadBtn = CreateReportIconButton(
@@ -835,8 +957,25 @@ public partial class SettingsPage : ContentPage
             }
         };
 
+        bool isBusy = false;
         var tap = new TapGestureRecognizer();
-        tap.Tapped += async (_, _) => await onTap();
+        tap.Tapped += async (_, _) =>
+        {
+            if (isBusy)
+            {
+                return;
+            }
+
+            isBusy = true;
+            try
+            {
+                await SafeUiHelper.RunSafeAsync(onTap, nameof(CreateReportIconButton));
+            }
+            finally
+            {
+                isBusy = false;
+            }
+        };
         button.GestureRecognizers.Add(tap);
         return button;
     }
@@ -1010,7 +1149,8 @@ public partial class SettingsPage : ContentPage
         }
     }
 
-    private async void OnAllDebtsPdfViewRequested(object? sender, EventArgs e) => await OpenAllDebtsPdfAsync();
+    private async void OnAllDebtsPdfViewRequested(object? sender, EventArgs e) =>
+        await SafeUiHelper.RunSafeAsync(OpenAllDebtsPdfAsync, nameof(OnAllDebtsPdfViewRequested));
 
     private void OnAllDebtsPdfOverlayDismissed(object? sender, EventArgs e)
     {
@@ -1100,9 +1240,9 @@ public partial class SettingsPage : ContentPage
         }
     }
 
-    private async void OnClientsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//ClientsPage", false);
+    private async void OnClientsTabTapped(object? sender, TappedEventArgs e) => await SafeUiHelper.GoToRouteSafeAsync("//ClientsPage", false);
 
-    private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e) => await Shell.Current.GoToAsync("//TransactionsPage", false);
+    private async void OnTransactionsTabTapped(object? sender, TappedEventArgs e) => await SafeUiHelper.GoToRouteSafeAsync("//TransactionsPage", false);
 
     private static Color GetColorResource(string key)
     {

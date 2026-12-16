@@ -1,3 +1,4 @@
+using System.Globalization;
 using DebtAman.Data.Database;
 using DebtAman.Data.Models;
 using Microsoft.Data.Sqlite;
@@ -188,8 +189,8 @@ public class TransactionRepository
     {
         object customerIdValue = string.IsNullOrWhiteSpace(query.CustomerId) ? DBNull.Value : query.CustomerId.Trim();
         object searchPatternValue = string.IsNullOrWhiteSpace(query.SearchText) ? DBNull.Value : $"%{query.SearchText.Trim()}%";
-        object fromDateValue = query.FromDate.HasValue ? query.FromDate.Value.Date.ToString("yyyy-MM-ddT00:00:00") : DBNull.Value;
-        object toDateValue = query.ToDate.HasValue ? query.ToDate.Value.Date.ToString("yyyy-MM-ddT23:59:59") : DBNull.Value;
+        object fromDateValue = query.FromDate.HasValue ? query.FromDate.Value.Date.ToString("yyyy-MM-ddT00:00:00", CultureInfo.InvariantCulture) : DBNull.Value;
+        object toDateValue = query.ToDate.HasValue ? query.ToDate.Value.Date.ToString("yyyy-MM-ddT23:59:59", CultureInfo.InvariantCulture) : DBNull.Value;
 
         command.Parameters.AddWithValue("@customerId", customerIdValue);
         command.Parameters.AddWithValue("@searchPattern", searchPatternValue);

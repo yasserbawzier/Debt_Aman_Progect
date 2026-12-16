@@ -1,3 +1,4 @@
+using System.Globalization;
 using DebtAman.Data.Models;
 using DebtAman.Data.Repositories;
 using DebtAman.Logic.Constants;
@@ -40,8 +41,8 @@ public class InvoiceService
             throw new ArgumentException("يرجى إدخال مبلغ صحيح أكبر من صفر.", nameof(invoice));
         }
 
-        // نجهّز المعرّف والرقم التسلسلي وتاريخ الإصدار ونحفظ الفاتورة السريعة.
-        await PrepareNewInvoiceMetadataAsync(invoice, isDetailed: false);
+        // نجهّز المعرّف وتاريخ الإصدار، ويُولَّد الرقم التسلسلي ذريًا داخل معاملة الحفظ في المستودع.
+        PrepareNewInvoiceMetadata(invoice, isDetailed: false);
         invoice.Items = null;
         await _invoiceRepository.AddQuickAsync(invoice);
         return invoice;
@@ -61,8 +62,8 @@ public class InvoiceService
             throw new ArgumentException("يرجى إضافة صنف واحد على الأقل للفاتورة التفصيلية.", nameof(invoice));
         }
 
-        // نجهّز المعرّف والرقم التسلسلي والتاريخ ثم نجهّز الأصناف ونحسب الإجمالي.
-        await PrepareNewInvoiceMetadataAsync(invoice, isDetailed: true);
+        // نجهّز المعرّف والتاريخ ثم نجهّز الأصناف ونحسب الإجمالي، ويُولَّد الرقم التسلسلي ذريًا داخل معاملة الحفظ.
+        PrepareNewInvoiceMetadata(invoice, isDetailed: true);
         invoice.Total = ValidateAndCalculateItemsTotal(invoice.Id, invoice.Items);
 
         // نحفظ الفاتورة التفصيلية مع أصنافها داخل معاملة واحدة.
@@ -255,19 +256,19 @@ public class InvoiceService
     }
 
     /// <summary>
-    /// يجهّز المعرّف الفريد والرقم التسلسلي وتاريخ الإصدار ونظافة الملاحظات للفاتورة الجديدة.
+    /// يجهّز المعرّف الفريد وتاريخ الإصدار ونظافة الملاحظات للفاتورة الجديدة (يُولد الرقم التسلسلي داخل معاملة الحفظ).
     /// </summary>
-    private async Task PrepareNewInvoiceMetadataAsync(Invoice invoice, bool isDetailed)
+    private static void PrepareNewInvoiceMetadata(Invoice invoice, bool isDetailed)
     {
         invoice.Id = Guid.NewGuid().ToString();
-        invoice.InvoiceNumber = await _invoiceRepository.GetNextInvoiceNumberAsync();
+        invoice.InvoiceNumber = 0;
         invoice.CustomerId = invoice.CustomerId.Trim();
         invoice.Notes = string.IsNullOrWhiteSpace(invoice.Notes) ? null : invoice.Notes.Trim();
         invoice.IsDetailed = isDetailed;
         invoice.IsDeleted = false;
         invoice.PaidAmount = 0m;
         invoice.IssueDate = string.IsNullOrWhiteSpace(invoice.IssueDate)
-            ? DateTime.Now.ToString(IsoDateTimeFormat)
+            ? DateTime.Now.ToString(IsoDateTimeFormat, CultureInfo.InvariantCulture)
             : invoice.IssueDate.Trim();
     }
 

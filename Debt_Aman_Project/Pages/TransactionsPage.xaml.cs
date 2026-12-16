@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
@@ -37,6 +38,7 @@ public partial class TransactionsPage : ContentPage
     private bool _hasMoreItems = true;
     private bool _isDatabaseReady;
     private int _reloadVersion;
+    private bool _isDeleting;
 
     // مراجع النوافذ المنبثقة المُنشأة عند الحاجة فقط (Lazy) لتخفيف شجرة الواجهة وتسريع التنقل.
     private PaymentBondDetailsControl? _paymentBondDetailsOverlay;
@@ -131,9 +133,16 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async Task RefreshHeaderCountAsync()
     {
-        string searchQuery = _currentSearchQuery;
-        int totalCount = await Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery));
-        HeaderControl.Load(PageTitle, $"{totalCount} حركات مسجلة");
+        try
+        {
+            string searchQuery = _currentSearchQuery;
+            int totalCount = await Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery));
+            HeaderControl.Load(PageTitle, $"{totalCount} حركات مسجلة");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تحديث عداد الحركات: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -144,13 +153,21 @@ public partial class TransactionsPage : ContentPage
         int version = ++_reloadVersion;
         var firstQuery = BuildQuery(PagingConstants.FirstPageNumber, _currentSearchQuery);
 
-        List<TransactionItem> firstBatch = await Task.Run(() => _transactionService.GetPagedAsync(firstQuery));
-        if (version != _reloadVersion)
+        try
         {
-            return;
-        }
+            List<TransactionItem> firstBatch = await Task.Run(() => _transactionService.GetPagedAsync(firstQuery));
+            if (version != _reloadVersion)
+            {
+                return;
+            }
 
-        ApplyFirstBatchSmart(firstBatch);
+            ApplyFirstBatchSmart(firstBatch);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر إعادة تحميل سجل الحركات: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", "تعذّر تحديث سجل الحركات. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
     }
 
     /// <summary>
@@ -243,6 +260,10 @@ public partial class TransactionsPage : ContentPage
 
             _hasMoreItems = batch.Count == PagingConstants.DefaultPageSize;
             _currentPage++;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر تحميل الدفعة التالية من الحركات: {ex.Message}");
         }
         finally
         {
@@ -437,19 +458,25 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async void OnInvoiceDetailsDeleteClicked(object? sender, TransactionItem invoice)
     {
-        bool confirmed = await DisplayAlertAsync(
-            "تأكيد الحذف",
-            $"هل أنت متأكد من حذف الفاتورة #INV-{invoice.Number} بقيمة {invoice.Amount:N0} ر.ي؟",
-            "حذف",
-            "إلغاء");
-
-        if (!confirmed)
+        if (_isDeleting)
         {
             return;
         }
 
+        _isDeleting = true;
         try
         {
+            bool confirmed = await DisplayAlertAsync(
+                "تأكيد الحذف",
+                $"هل أنت متأكد من حذف الفاتورة #INV-{invoice.Number} بقيمة {invoice.Amount:N0} ر.ي؟",
+                "حذف",
+                "إلغاء");
+
+            if (!confirmed)
+            {
+                return;
+            }
+
             await _invoiceService.SoftDeleteAsync(invoice.Id);
             if (_invoiceDetailsOverlay is not null)
             {
@@ -459,9 +486,14 @@ public partial class TransactionsPage : ContentPage
             await RefreshHeaderCountAsync();
             await ReloadTransactionsAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine($"تعذّر حذف الفاتورة: {ex.Message}");
             await DisplayAlertAsync("تنبيه", "تعذّر حذف الفاتورة. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            _isDeleting = false;
         }
     }
 
@@ -538,19 +570,25 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async void OnBondDetailsDeleteClicked(object? sender, TransactionItem bond)
     {
-        bool confirmed = await DisplayAlertAsync(
-            "تأكيد الحذف",
-            $"هل أنت متأكد من حذف سند القبض #RC-{bond.Number} بقيمة {bond.Amount:N0} ر.ي؟",
-            "حذف",
-            "إلغاء");
-
-        if (!confirmed)
+        if (_isDeleting)
         {
             return;
         }
 
+        _isDeleting = true;
         try
         {
+            bool confirmed = await DisplayAlertAsync(
+                "تأكيد الحذف",
+                $"هل أنت متأكد من حذف سند القبض #RC-{bond.Number} بقيمة {bond.Amount:N0} ر.ي؟",
+                "حذف",
+                "إلغاء");
+
+            if (!confirmed)
+            {
+                return;
+            }
+
             await _paymentBondService.SoftDeleteAsync(bond.Id);
             if (_paymentBondDetailsOverlay is not null)
             {
@@ -560,9 +598,14 @@ public partial class TransactionsPage : ContentPage
             await RefreshHeaderCountAsync();
             await ReloadTransactionsAsync();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Debug.WriteLine($"تعذّر حذف سند القبض: {ex.Message}");
             await DisplayAlertAsync("تنبيه", "تعذّر حذف سند القبض. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            _isDeleting = false;
         }
     }
 
@@ -577,7 +620,7 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async void OnClientsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//ClientsPage", false);
+        await SafeUiHelper.GoToRouteSafeAsync("//ClientsPage", false);
     }
 
     /// <summary>
@@ -597,7 +640,7 @@ public partial class TransactionsPage : ContentPage
             return true;
         }
 
-        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//ClientsPage", false));
+        Dispatcher.Dispatch(() => _ = SafeUiHelper.GoToRouteSafeAsync("//ClientsPage", false));
         return true;
     }
 
@@ -606,6 +649,6 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async void OnSettingsTabTapped(object? sender, TappedEventArgs e)
     {
-        await Shell.Current.GoToAsync("//SettingsPage", false);
+        await SafeUiHelper.GoToRouteSafeAsync("//SettingsPage", false);
     }
 }

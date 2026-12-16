@@ -22,9 +22,11 @@ public partial class AddInvoiceControl : ContentView
     private InvoiceService? _invoiceService;
     private Customer? _customer;
 
-    // قائمة الأصناف المضافة في الفاتورة التفصيلية وحالة الوضع الحالي.
+    // قائمة الأصناف المضافة في الفاتورة التفصيلية وحالة الوضع الحالي وحارس منع تكرار الحفظ.
     private readonly List<InvoiceItem> _items = new();
     private bool _isDetailedMode;
+    private bool _isSaving;
+    private const double BusyOpacity = 0.6;
 
     /// <summary>
     /// حدث يُطلق بعد نجاح حفظ الفاتورة في قاعدة البيانات لتقوم الصفحة بتحديث رصيد العميل.
@@ -44,6 +46,9 @@ public partial class AddInvoiceControl : ContentView
         InitializeComponent();
         InitializeIcons();
         PopupLayoutHelper.AttachAdaptiveScrollHeight(this, BodyScrollView, hasFooterButton: true);
+
+        // نفعّل تنسيق فواصل الآلاف على حقلي قيمة الفاتورة السريعة وسعر الصنف فقط (دون الكمية).
+        EntryDigitFormattingHelper.AttachAmountFormatting(QuickAmountEntry, ItemPriceEntry);
     }
 
     /// <summary>
@@ -55,6 +60,8 @@ public partial class AddInvoiceControl : ContentView
     {
         _invoiceService = invoiceService;
         _customer = customer;
+        _isSaving = false;
+        SaveButtonBorder.Opacity = 1;
         CustomerNameLabel.Text = customer.Name;
 
         // نفرّغ جميع الحقول والأصناف والأخطاء السابقة.
@@ -74,6 +81,12 @@ public partial class AddInvoiceControl : ContentView
     /// </summary>
     public async Task<bool> SaveAsync()
     {
+        // نمنع تكرار تسجيل الفاتورة عند الضغط السريع مرتين (بما في ذلك أثناء نافذة تنبيه سقف الدين).
+        if (_isSaving)
+        {
+            return false;
+        }
+
         HideErrors();
 
         if (_invoiceService is null || _customer is null)
@@ -82,9 +95,19 @@ public partial class AddInvoiceControl : ContentView
             return false;
         }
 
-        return _isDetailedMode
-            ? await SaveDetailedInvoiceAsync()
-            : await SaveQuickInvoiceAsync();
+        _isSaving = true;
+        SaveButtonBorder.Opacity = BusyOpacity;
+        try
+        {
+            return _isDetailedMode
+                ? await SaveDetailedInvoiceAsync()
+                : await SaveQuickInvoiceAsync();
+        }
+        finally
+        {
+            SaveButtonBorder.Opacity = 1;
+            _isSaving = false;
+        }
     }
 
     /// <summary>
@@ -129,7 +152,7 @@ public partial class AddInvoiceControl : ContentView
     /// </summary>
     private async Task<bool> SaveQuickInvoiceAsync()
     {
-        if (!TryParseDecimal(QuickAmountEntry.Text, out decimal amount) || amount <= 0m)
+        if (!DigitNormalizer.TryParseAmount(QuickAmountEntry.Text, out decimal amount) || amount <= 0m)
         {
             ShowError("يرجى إدخال قيمة فاتورة صحيحة أكبر من صفر.");
             QuickAmountEntry.Focus();
@@ -196,11 +219,19 @@ public partial class AddInvoiceControl : ContentView
             return true;
         }
 
-        return await currentPage.DisplayAlertAsync(
-            "تنبيه سقف الدين",
-            warningMessage,
-            "حفظ رغم التجاوز",
-            "إلغاء");
+        try
+        {
+            return await currentPage.DisplayAlertAsync(
+                "تنبيه سقف الدين",
+                warningMessage,
+                "حفظ رغم التجاوز",
+                "إلغاء");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"تعذّر عرض تنبيه سقف الدين: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>
@@ -252,7 +283,7 @@ public partial class AddInvoiceControl : ContentView
         }
 
         // تنبيه واضح إذا كانت قيمة السعر صفرًا أو غير صالحة.
-        if (!TryParseDecimal(ItemPriceEntry.Text, out decimal unitPrice) || unitPrice <= 0m)
+        if (!DigitNormalizer.TryParseAmount(ItemPriceEntry.Text, out decimal unitPrice) || unitPrice <= 0m)
         {
             ShowItemError("انتبه! سعر الصنف صفر، يرجى إدخال سعر أكبر من صفر.");
             ItemPriceEntry.Focus();
@@ -390,10 +421,13 @@ public partial class AddInvoiceControl : ContentView
         var tapGesture = new TapGestureRecognizer();
         tapGesture.Tapped += async (_, _) =>
         {
-            container.BackgroundColor = hoverBackground;
-            await container.ScaleToAsync(0.88, 60);
-            _items.Remove(item);
-            RebuildItemsTable();
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                container.BackgroundColor = hoverBackground;
+                await container.ScaleToAsync(0.88, 60);
+                _items.Remove(item);
+                RebuildItemsTable();
+            }, nameof(CreateDeleteItemButton));
         };
         container.GestureRecognizers.Add(tapGesture);
 
@@ -458,26 +492,6 @@ public partial class AddInvoiceControl : ContentView
     }
 
     /// <summary>
-    /// يمنع كتابة أي أحرف غير رقمية في حقلي القيمة وسعر الصنف (أرقام فقط 0-9).
-    /// </summary>
-    private void OnNumericEntryTextChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (sender is not Entry entry || string.IsNullOrEmpty(e.NewTextValue))
-        {
-            return;
-        }
-
-        string normalized = DigitNormalizer.NormalizeToEnglishDigits(e.NewTextValue);
-        string digitsOnly = new string(normalized.Where(char.IsDigit).ToArray());
-
-        if (digitsOnly != e.NewTextValue)
-        {
-            entry.Text = digitsOnly;
-            entry.CursorPosition = digitsOnly.Length;
-        }
-    }
-
-    /// <summary>
     /// يمنع كتابة الأحرف في حقل الكمية ويسمح بالأرقام وبنقطة عشرية واحدة فقط (مثل 1.5).
     /// </summary>
     private void OnQuantityEntryTextChanged(object? sender, TextChangedEventArgs e)
@@ -492,8 +506,7 @@ public partial class AddInvoiceControl : ContentView
 
         if (cleaned != e.NewTextValue)
         {
-            entry.Text = cleaned;
-            entry.CursorPosition = cleaned.Length;
+            EntryDigitFormattingHelper.DeferSanitizedTextUpdate(entry, cleaned);
         }
     }
 
@@ -561,9 +574,21 @@ public partial class AddInvoiceControl : ContentView
         }
     }
 
-    private void OnQuickModeTapped(object? sender, TappedEventArgs e) => SetMode(isDetailed: false);
+    private void OnQuickModeTapped(object? sender, TappedEventArgs e)
+    {
+        if (!_isSaving)
+        {
+            SetMode(isDetailed: false);
+        }
+    }
 
-    private void OnDetailedModeTapped(object? sender, TappedEventArgs e) => SetMode(isDetailed: true);
+    private void OnDetailedModeTapped(object? sender, TappedEventArgs e)
+    {
+        if (!_isSaving)
+        {
+            SetMode(isDetailed: true);
+        }
+    }
 
     private void OnQuickAmountCompleted(object? sender, EventArgs e) => NotesEntry.Focus();
 
@@ -582,7 +607,13 @@ public partial class AddInvoiceControl : ContentView
 
     private void OnItemPriceCompleted(object? sender, EventArgs e) => AddCurrentItem();
 
-    private void OnAddItemTapped(object? sender, TappedEventArgs e) => AddCurrentItem();
+    private void OnAddItemTapped(object? sender, TappedEventArgs e)
+    {
+        if (!_isSaving)
+        {
+            AddCurrentItem();
+        }
+    }
 
     private async void OnNotesCompleted(object? sender, EventArgs e) => await SaveAsync();
 
@@ -590,12 +621,22 @@ public partial class AddInvoiceControl : ContentView
 
     private void OnCloseTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSaving)
+        {
+            return;
+        }
+
         KeyboardHelper.HideKeyboard(QuickAmountEntry, ItemNameEntry, ItemQuantityEntry, ItemPriceEntry, NotesEntry);
         Cancelled?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnBackdropTapped(object? sender, TappedEventArgs e)
     {
+        if (_isSaving)
+        {
+            return;
+        }
+
         KeyboardHelper.HideKeyboard(QuickAmountEntry, ItemNameEntry, ItemQuantityEntry, ItemPriceEntry, NotesEntry);
         Cancelled?.Invoke(this, EventArgs.Empty);
     }

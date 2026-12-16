@@ -243,7 +243,6 @@
                                                    HorizontalOptions="Fill"
                                                    VerticalOptions="Center"
                                                    VerticalTextAlignment="Center"
-                                                   TextChanged="OnNumericEntryTextChanged"
                                                    Completed="OnQuickAmountCompleted" />
 
                                             <Label Grid.Column="1"
@@ -372,7 +371,6 @@
                                                                VerticalTextAlignment="Center"
                                                                Focused="OnNumericDefaultEntryFocused"
                                                                Unfocused="OnPriceEntryUnfocused"
-                                                               TextChanged="OnNumericEntryTextChanged"
                                                                Completed="OnItemPriceCompleted" />
                                                         <Label Grid.Column="1"
                                                                Text="ر.ي"
@@ -523,7 +521,8 @@
                     </ScrollView>
 
                     <!-- 3. زر الحفظ ثابت أسفل النافذة المنبثقة -->
-                    <Border Grid.Row="2"
+                    <Border x:Name="SaveButtonBorder"
+                            Grid.Row="2"
                             BackgroundColor="{StaticResource ErrorRed}"
                             StrokeThickness="0"
                             StrokeShape="RoundRectangle 14"

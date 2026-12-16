@@ -176,7 +176,7 @@ public partial class LoginPage : ContentPage
 
         if (StorePhoneEntry.Text != digitsOnly)
         {
-            StorePhoneEntry.Text = digitsOnly;
+            EntryDigitFormattingHelper.DeferSanitizedTextUpdate(StorePhoneEntry, digitsOnly);
         }
     }
 
@@ -307,12 +307,17 @@ public partial class LoginPage : ContentPage
     }
 
     /// <summary>
-    /// ينقل المستخدم إلى شاشة تسجيل حساب متجر جديد.
+    /// ينقل المستخدم إلى شاشة تسجيل حساب متجر جديد بعد التأكد من عدم وجود عملية جارية.
     /// </summary>
     private async void OnGoToRegisterTapped(object? sender, TappedEventArgs e)
     {
-        // ننتقل إلى مسار شاشة الحساب الجديد.
-        await Shell.Current.GoToAsync("//RegisterPage");
+        if (_isSubmitting)
+        {
+            return;
+        }
+
+        // ننتقل إلى مسار شاشة الحساب الجديد بأمان.
+        await SafeUiHelper.GoToRouteSafeAsync("//RegisterPage");
     }
 
     /// <summary>
@@ -325,22 +330,31 @@ public partial class LoginPage : ContentPage
             return;
         }
 
-        // إذا كان هناك متجر محفوظ حاليًا نطلب تأكيد الاستبدال قبل فتح اختيار الملفات.
-        if (RegisteredStoreCard.IsVisible)
+        // نقفل الحارس فورًا قبل نافذة التأكيد لمنع فتح نافذتين أو منتقيين للملفات بالضغط المزدوج.
+        _isSubmitting = true;
+        try
         {
-            bool confirmed = await DisplayAlertAsync(
-                "تأكيد الاستيراد",
-                "يوجد حساب متجر محفوظ حاليًا على هذا الجهاز. استيراد قاعدة بيانات جديدة سيستبدل جميع البيانات الحالية. هل تريد المتابعة؟",
-                "نعم، استورد",
-                "إلغاء");
-
-            if (!confirmed)
+            // إذا كان هناك متجر محفوظ حاليًا نطلب تأكيد الاستبدال قبل فتح اختيار الملفات.
+            if (RegisteredStoreCard.IsVisible)
             {
-                return;
-            }
-        }
+                bool confirmed = await DisplayAlertAsync(
+                    "تأكيد الاستيراد",
+                    "يوجد حساب متجر محفوظ حاليًا على هذا الجهاز. استيراد قاعدة بيانات جديدة سيستبدل جميع البيانات الحالية. هل تريد المتابعة؟",
+                    "نعم، استورد",
+                    "إلغاء");
 
-        await PickAndImportDatabaseAsync();
+                if (!confirmed)
+                {
+                    return;
+                }
+            }
+
+            await PickAndImportDatabaseAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
     }
 
     /// <summary>
@@ -349,7 +363,6 @@ public partial class LoginPage : ContentPage
     private async Task PickAndImportDatabaseAsync()
     {
         string? tempPickedPath = null;
-        _isSubmitting = true;
         try
         {
             FileResult? fileResult = await FilePicker.Default.PickAsync(new PickOptions
