@@ -24,4 +24,9 @@ public class BackupUploadResult
     /// رسالة الخطأ العربية في حال تعذّر الرفع.
     /// </summary>
     public string ErrorMessage { get; set; } = string.Empty;
+
+    /// <summary>
+    /// بصمة بيانات القاعدة وقت الرفع (تُحفظ لتخطّي الرفع التلقائي مستقبلًا إذا لم يتغير شيء).
+    /// </summary>
+    public string DataFingerprint { get; set; } = string.Empty;
 }

@@ -77,26 +77,45 @@ public static class PlatformPdfExporter
     }
 
     /// <summary>
-    /// يحفظ ملف PDF من الذاكرة المؤقتة مباشرة إلى مجلد التنزيلات (Downloads) في الجوال أو الكمبيوتر
+    /// يحفظ ملف PDF من الذاكرة المؤقتة مباشرة إلى مجلد التنزيلات (Downloads/AmanAlDoyoon) في الجوال أو الكمبيوتر
     /// حتى يحتفظ به التاجر بسهولة ويستطيع فتحه أو طباعته في أي وقت.
     /// </summary>
-    public static async Task<string> SavePdfToDownloadsAsync(string sourcePdfPath, string displayFileName)
+    public static Task<string> SavePdfToDownloadsAsync(string sourcePdfPath, string displayFileName)
     {
-        if (!File.Exists(sourcePdfPath))
+        return SaveFileToDownloadsAsync(sourcePdfPath, displayFileName, "application/pdf", replaceExistingPrefix: null);
+    }
+
+    /// <summary>
+    /// يحفظ نسخة قاعدة البيانات في مجلد التنزيلات (Downloads/AmanAlDoyoon) مع حذف النسخة السابقة إن وُجدت.
+    /// </summary>
+    public static Task<string> SaveDatabaseBackupToDownloadsAsync(
+        string sourceDbPath,
+        string fileName = "AmanAlDoyoon_Backup.db")
+    {
+        return SaveFileToDownloadsAsync(sourceDbPath, fileName, "application/octet-stream", replaceExistingPrefix: "AmanAlDoyoon_Backup");
+    }
+
+    private static async Task<string> SaveFileToDownloadsAsync(
+        string sourceFilePath,
+        string displayFileName,
+        string mimeType,
+        string? replaceExistingPrefix)
+    {
+        if (!File.Exists(sourceFilePath))
         {
-            throw new FileNotFoundException("ملف التقرير غير موجود.", sourcePdfPath);
+            throw new FileNotFoundException("الملف المطلوب غير موجود.", sourceFilePath);
         }
 
         string safeFileName = string.IsNullOrWhiteSpace(displayFileName)
-            ? Path.GetFileName(sourcePdfPath)
+            ? Path.GetFileName(sourceFilePath)
             : displayFileName;
 
 #if ANDROID
-        return await SaveToAndroidDownloadsAsync(sourcePdfPath, safeFileName);
+        return await SaveToAndroidDownloadsAsync(sourceFilePath, safeFileName, mimeType, replaceExistingPrefix);
 #elif WINDOWS
-        return await SaveToWindowsDownloadsAsync(sourcePdfPath, safeFileName);
+        return await SaveToWindowsDownloadsAsync(sourceFilePath, safeFileName, replaceExistingPrefix);
 #else
-        throw new PlatformNotSupportedException("التنزيل المباشر مدعوم حاليًا على أندرويد وويندوز.");
+        throw new PlatformNotSupportedException("الحفظ في مجلد التنزيلات مدعوم حاليًا على أندرويد وويندوز.");
 #endif
     }
 
@@ -464,7 +483,11 @@ public static class PlatformPdfExporter
     /// يحفظ ملف PDF مباشرة في مجلد التنزيلات (Downloads) على أندرويد باستخدام MediaStore على Android 10+
     /// أو مجلد Downloads العام على الإصدارات الأقدم.
     /// </summary>
-    private static Task<string> SaveToAndroidDownloadsAsync(string sourcePdfPath, string fileName)
+    private static Task<string> SaveToAndroidDownloadsAsync(
+        string sourceFilePath,
+        string fileName,
+        string mimeType,
+        string? replaceExistingPrefix)
     {
         return Task.Run(() =>
         {
@@ -472,16 +495,26 @@ public static class PlatformPdfExporter
 
             if (OperatingSystem.IsAndroidVersionAtLeast(29))
             {
+                Android.Content.ContentResolver? resolver = context.ContentResolver;
+                if (resolver is null)
+                {
+                    throw new IOException("تعذّر الوصول إلى مخزن التنزيلات.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(replaceExistingPrefix))
+                {
+                    DeleteExistingAndroidDownloadsByPrefix(resolver, replaceExistingPrefix);
+                }
+
                 var values = new Android.Content.ContentValues();
                 values.Put(Android.Provider.MediaStore.IMediaColumns.DisplayName, fileName);
-                values.Put(Android.Provider.MediaStore.IMediaColumns.MimeType, "application/pdf");
+                values.Put(Android.Provider.MediaStore.IMediaColumns.MimeType, mimeType);
                 values.Put(
                     Android.Provider.MediaStore.IMediaColumns.RelativePath,
                     Android.OS.Environment.DirectoryDownloads + "/AmanAlDoyoon");
 
-                Android.Content.ContentResolver? resolver = context.ContentResolver;
-                Android.Net.Uri? uri = resolver?.Insert(Android.Provider.MediaStore.Downloads.ExternalContentUri, values);
-                if (resolver is null || uri is null)
+                Android.Net.Uri? uri = resolver.Insert(Android.Provider.MediaStore.Downloads.ExternalContentUri, values);
+                if (uri is null)
                 {
                     throw new IOException("تعذّر إنشاء الملف في مجلد التنزيلات.");
                 }
@@ -492,7 +525,7 @@ public static class PlatformPdfExporter
                     throw new IOException("تعذّر فتح مسار الحفظ في مجلد التنزيلات.");
                 }
 
-                using FileStream sourceStream = File.OpenRead(sourcePdfPath);
+                using FileStream sourceStream = File.OpenRead(sourceFilePath);
                 sourceStream.CopyTo(destStream);
                 return $"Downloads/AmanAlDoyoon/{fileName}";
             }
@@ -501,10 +534,82 @@ public static class PlatformPdfExporter
                 Android.OS.Environment.DirectoryDownloads)?.AbsolutePath;
             string targetDir = Path.Combine(downloadsDir ?? FileSystem.AppDataDirectory, "AmanAlDoyoon");
             Directory.CreateDirectory(targetDir);
+
+            if (!string.IsNullOrWhiteSpace(replaceExistingPrefix))
+            {
+                DeleteExistingFilesByPrefix(targetDir, replaceExistingPrefix);
+            }
+
             string targetPath = Path.Combine(targetDir, fileName);
-            File.Copy(sourcePdfPath, targetPath, overwrite: true);
+            File.Copy(sourceFilePath, targetPath, overwrite: true);
             return targetPath;
         });
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android29.0")]
+    private static void DeleteExistingAndroidDownloadsByPrefix(
+        Android.Content.ContentResolver resolver,
+        string prefix)
+    {
+        try
+        {
+            string selection = $"{Android.Provider.MediaStore.IMediaColumns.DisplayName} LIKE ? AND {Android.Provider.MediaStore.IMediaColumns.RelativePath} LIKE ?";
+            string[] selectionArgs = [$"{prefix}%", "%AmanAlDoyoon%"];
+            string[] projection = [Android.Provider.IBaseColumns.Id];
+
+            using Android.Database.ICursor? cursor = resolver.Query(
+                Android.Provider.MediaStore.Downloads.ExternalContentUri,
+                projection,
+                selection,
+                selectionArgs,
+                null);
+
+            if (cursor is null)
+            {
+                return;
+            }
+
+            int idColumn = cursor.GetColumnIndex(Android.Provider.IBaseColumns.Id);
+            if (idColumn < 0)
+            {
+                return;
+            }
+
+            while (cursor.MoveToNext())
+            {
+                long id = cursor.GetLong(idColumn);
+                Android.Net.Uri itemUri = Android.Content.ContentUris.WithAppendedId(
+                    Android.Provider.MediaStore.Downloads.ExternalContentUri,
+                    id);
+                try
+                {
+                    resolver.Delete(itemUri, null, null);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"تعذّر حذف النسخة السابقة من MediaStore: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"تعذّر البحث عن النسخ السابقة في MediaStore: {ex.Message}");
+        }
+    }
+
+    private static void DeleteExistingFilesByPrefix(string directory, string prefix)
+    {
+        try
+        {
+            foreach (string existing in Directory.GetFiles(directory, $"{prefix}*"))
+            {
+                File.Delete(existing);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"تعذّر حذف النسخة السابقة: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -690,7 +795,10 @@ public static class PlatformPdfExporter
         }
     }
 
-    private static Task<string> SaveToWindowsDownloadsAsync(string sourcePdfPath, string fileName)
+    private static Task<string> SaveToWindowsDownloadsAsync(
+        string sourceFilePath,
+        string fileName,
+        string? replaceExistingPrefix)
     {
         return Task.Run(() =>
         {
@@ -699,8 +807,17 @@ public static class PlatformPdfExporter
                 "Downloads",
                 "AmanAlDoyoon");
             Directory.CreateDirectory(downloadsDir);
+
+            if (!string.IsNullOrWhiteSpace(replaceExistingPrefix))
+            {
+                foreach (string existing in Directory.GetFiles(downloadsDir, $"{replaceExistingPrefix}*"))
+                {
+                    File.Delete(existing);
+                }
+            }
+
             string targetPath = Path.Combine(downloadsDir, fileName);
-            File.Copy(sourcePdfPath, targetPath, overwrite: true);
+            File.Copy(sourceFilePath, targetPath, overwrite: true);
             return targetPath;
         });
     }

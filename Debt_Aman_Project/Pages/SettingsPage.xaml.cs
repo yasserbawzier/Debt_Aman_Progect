@@ -465,8 +465,8 @@ public partial class SettingsPage : ContentPage
                 return;
             }
 
-            // نحفظ وقت الرفع الراجع من Google Drive ونعتمد مزامنة اليوم التلقائية.
-            BackupSyncPreferences.MarkCloudBackupSucceeded(result.UploadedAt);
+            // نحفظ وقت الرفع الراجع من Google Drive وبصمة البيانات ونعتمد مزامنة اليوم التلقائية.
+            BackupSyncPreferences.MarkCloudBackupSucceeded(result.UploadedAt, result.DataFingerprint);
             LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
             await DisplayAlertAsync("تمت المزامنة السحابية", "تم حفظ نسخة من حساباتك على الإنترنت بنجاح.", "حسناً");
         }

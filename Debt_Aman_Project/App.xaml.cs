@@ -123,27 +123,83 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// ينفّذ المزامنة السحابية اليومية بصمت في الخلفية بدون أي تعطيل لواجهة المستخدم.
+    /// ينفّذ النسخ اليومي التلقائي: يحفظ قاعدة البيانات في مجلد التنزيلات بالجوال (حتى بدون إنترنت)
+    /// ويرفع نسخة إلى Google Drive عند توفر الإنترنت، وذلك فقط إذا حدث تغيير في البيانات.
     /// </summary>
     private async Task TryRunDailyAutoBackupAsync()
     {
-        // لا نبدأ أي عملية ضغط أو رفع إذا لم يتوفر اتصال فعلي بالإنترنت.
+        await TryRunDailyDeviceBackupAsync();
+
         if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         {
             return;
         }
 
+        await TryRunDailyCloudBackupAsync();
+    }
+
+    private async Task TryRunDailyDeviceBackupAsync()
+    {
+        string? tempDbPath = null;
+        try
+        {
+            await _appStartupService.InitializeAppAsync();
+            string lastDeviceDay = BackupSyncPreferences.GetLastDeviceBackupDay();
+            string lastDeviceFingerprint = BackupSyncPreferences.GetLastDeviceBackupFingerprint();
+
+            (string TempDbPath, string DataFingerprint)? prep = await Task.Run(async () =>
+                await _cloudSyncService.PrepareAutoDeviceBackupIfDueAsync(
+                    FileSystem.CacheDirectory,
+                    lastDeviceDay,
+                    lastDeviceFingerprint));
+
+            if (prep is null)
+            {
+                return;
+            }
+
+            tempDbPath = prep.Value.TempDbPath;
+            string savedLocation = await Helpers.PlatformPdfExporter.SaveDatabaseBackupToDownloadsAsync(tempDbPath);
+            BackupSyncPreferences.MarkDeviceBackupSucceeded(prep.Value.DataFingerprint);
+            Debug.WriteLine($"تم تحديث النسخة اليومية في مجلد التنزيلات: {savedLocation}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"تعذّر حفظ النسخة اليومية في مجلد التنزيلات: {ex.Message}");
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(tempDbPath) && File.Exists(tempDbPath))
+            {
+                try
+                {
+                    File.Delete(tempDbPath);
+                }
+                catch (IOException)
+                {
+                    // تجاهل خطأ حذف الملف المؤقت
+                }
+            }
+        }
+    }
+
+    private async Task TryRunDailyCloudBackupAsync()
+    {
         try
         {
             await _appStartupService.InitializeAppAsync();
             string lastCloudDay = BackupSyncPreferences.GetLastCloudBackupDay();
+            string lastCloudFingerprint = BackupSyncPreferences.GetLastCloudBackupFingerprint();
 
             BackupUploadResult? result = await Task.Run(async () =>
-                await _cloudSyncService.TryAutoBackupIfDueAsync(FileSystem.CacheDirectory, lastCloudDay));
+                await _cloudSyncService.TryAutoBackupIfDueAsync(
+                    FileSystem.CacheDirectory,
+                    lastCloudDay,
+                    lastCloudFingerprint));
 
             if (result is { Success: true })
             {
-                BackupSyncPreferences.MarkCloudBackupSucceeded(result.UploadedAt);
+                BackupSyncPreferences.MarkCloudBackupSucceeded(result.UploadedAt, result.DataFingerprint);
                 Debug.WriteLine($"تمت المزامنة السحابية التلقائية اليومية بنجاح: {result.FileName}");
             }
         }

@@ -291,6 +291,14 @@ public class StoreService
     ];
 
     /// <summary>
+    /// يرجع بصمة مختصرة لمحتوى بيانات المتجر والعملاء والحركات لاكتشاف التغييرات قبل الرفع السحابي التلقائي.
+    /// </summary>
+    public async Task<string> GetBusinessDataFingerprintAsync()
+    {
+        return await _storeRepository.GetBusinessDataFingerprintAsync();
+    }
+
+    /// <summary>
     /// ينشئ نسخة احتياطية آمنة وكاملة من قاعدة بيانات SQLite (بعد دمج ملف WAL)،
     /// ويتحقق من سلامتها عبر PRAGMA integrity_check ثم ينقلها ذريًا للمسار النهائي.
     /// </summary>

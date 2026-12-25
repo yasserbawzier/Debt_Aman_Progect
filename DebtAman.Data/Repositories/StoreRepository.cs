@@ -120,6 +120,28 @@ public class StoreRepository
     }
 
     /// <summary>
+    /// يحسب بصمة مختصرة وسريعة لمحتوى بيانات المتجر والعملاء والفواتير والسندات والتوزيعات
+    /// (باستثناء تاريخ آخر فحص اشتراك) لمعرفة هل تغيّرت قاعدة البيانات قبل الرفع السحابي التلقائي.
+    /// </summary>
+    public async Task<string> GetBusinessDataFingerprintAsync()
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT
+                COALESCE((SELECT COUNT(1) || ':' || COALESCE(MAX("StoreName"), '') || ':' || COALESCE(MAX("StorePhone"), '') || ':' || COALESCE(MAX("PasswordHash"), '') FROM "Stores"), '') || '|' ||
+                COALESCE((SELECT COUNT(1) || ':' || COALESCE(SUM(CASE WHEN "IsDeleted" = 0 THEN 1 ELSE 0 END), 0) || ':' || COALESCE(MAX("UpdatedAt"), '') FROM "Customers"), '') || '|' ||
+                COALESCE((SELECT COUNT(1) || ':' || COALESCE(SUM(CASE WHEN "IsDeleted" = 0 THEN "Total" ELSE 0 END), 0) || ':' || COALESCE(SUM(CASE WHEN "IsDeleted" = 1 THEN 1 ELSE 0 END), 0) FROM "Invoices"), '') || '|' ||
+                COALESCE((SELECT COUNT(1) FROM "InvoiceItems"), 0) || '|' ||
+                COALESCE((SELECT COUNT(1) || ':' || COALESCE(SUM(CASE WHEN "IsDeleted" = 0 THEN "Amount" ELSE 0 END), 0) || ':' || COALESCE(SUM(CASE WHEN "IsDeleted" = 1 THEN 1 ELSE 0 END), 0) FROM "PaymentBonds"), '') || '|' ||
+                COALESCE((SELECT COUNT(1) || ':' || COALESCE(SUM(CASE WHEN "IsDeleted" = 0 THEN "AllocatedAmount" ELSE 0 END), 0) FROM "PaymentAllocations"), '');
+            """;
+
+        object? result = await command.ExecuteScalarAsync();
+        return Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    /// <summary>
     /// يحذف جميع السجلات من كافة جداول قاعدة البيانات المحلية بالترتيب الصحيح للعلاقات (بعد أخذ النسخة السحابية).
     /// </summary>
     public async Task ClearAllDataAsync()

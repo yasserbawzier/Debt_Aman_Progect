@@ -299,18 +299,17 @@ public class CloudSyncService
     }
 
     /// <summary>
-    /// يرفع نسخة احتياطية سحابية تلقائيًا بصمت في الخلفية إذا لم تتم مزامنة اليوم بعد.
-    /// يرجع null إذا تمت مزامنة اليوم مسبقًا أو لم يوجد متجر أو كانت هناك مزامنة جارية.
+    /// يرفع نسخة احتياطية سحابية تلقائيًا بصمت في الخلفية إذا لم تتم مزامنة اليوم بعد
+    /// وبشرط حدوث تغيير فعلي في بيانات قاعدة البيانات منذ آخر رفع ناجح.
+    /// يرجع null إذا تمت مزامنة اليوم مسبقًا، أو لم تتغير البيانات، أو لم يوجد متجر، أو كانت هناك مزامنة جارية.
     /// </summary>
-    public async Task<BackupUploadResult?> TryAutoBackupIfDueAsync(string tempDirectory, string? lastCloudBackupDay)
+    public async Task<BackupUploadResult?> TryAutoBackupIfDueAsync(
+        string tempDirectory,
+        string? lastCloudBackupDay,
+        string? lastCloudBackupFingerprint = null)
     {
-        string today = GetTodayIsoDate();
-        if (string.Equals(lastCloudBackupDay, today, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        if (!await _storeService.HasRegisteredStoreAsync())
+        string? currentFingerprint = await GetDueBackupFingerprintAsync(lastCloudBackupDay, lastCloudBackupFingerprint);
+        if (string.IsNullOrEmpty(currentFingerprint))
         {
             return null;
         }
@@ -323,12 +322,71 @@ public class CloudSyncService
 
         try
         {
-            return await UploadCloudBackupCoreAsync(tempDirectory);
+            return await UploadCloudBackupCoreAsync(tempDirectory, currentFingerprint);
         }
         finally
         {
             _backupLock.Release();
         }
+    }
+
+    /// <summary>
+    /// يجهّز نسخة قاعدة بيانات آمنة في مجلد مؤقت لحفظها في مجلد التنزيلات بالجوال يوميًا عند تغيّر البيانات فقط.
+    /// </summary>
+    public async Task<(string TempDbPath, string DataFingerprint)?> PrepareAutoDeviceBackupIfDueAsync(
+        string tempDirectory,
+        string? lastDeviceBackupDay,
+        string? lastDeviceBackupFingerprint = null)
+    {
+        string? currentFingerprint = await GetDueBackupFingerprintAsync(lastDeviceBackupDay, lastDeviceBackupFingerprint);
+        if (string.IsNullOrEmpty(currentFingerprint))
+        {
+            return null;
+        }
+
+        if (!await _backupLock.WaitAsync(0))
+        {
+            return null;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(tempDirectory);
+            string tempDbPath = Path.Combine(tempDirectory, $"device_backup_{Guid.NewGuid():N}.db");
+            await _storeService.CreateLocalBackupAsync(tempDbPath);
+            return (tempDbPath, currentFingerprint);
+        }
+        finally
+        {
+            _backupLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// يفحص هل حان موعد النسخ اليومي وهل تغيّرت بصمة البيانات عن آخر نسخة، ويعيد البصمة الحالية إذا وجب التنفيذ.
+    /// </summary>
+    private async Task<string?> GetDueBackupFingerprintAsync(string? lastBackupDay, string? lastBackupFingerprint)
+    {
+        string today = GetTodayIsoDate();
+        if (string.Equals(lastBackupDay, today, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (!await _storeService.HasRegisteredStoreAsync())
+        {
+            return null;
+        }
+
+        // نتحقق أولًا هل تغيّرت بيانات العملاء أو الفواتير أو السندات أو المتجر منذ آخر نسخة ناجحة.
+        string currentFingerprint = await _storeService.GetBusinessDataFingerprintAsync();
+        if (!string.IsNullOrWhiteSpace(lastBackupFingerprint) &&
+            string.Equals(currentFingerprint, lastBackupFingerprint, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return currentFingerprint;
     }
 
     /// <summary>
@@ -339,7 +397,8 @@ public class CloudSyncService
         await _backupLock.WaitAsync();
         try
         {
-            return await UploadCloudBackupCoreAsync(tempDirectory);
+            string currentFingerprint = await _storeService.GetBusinessDataFingerprintAsync();
+            return await UploadCloudBackupCoreAsync(tempDirectory, currentFingerprint);
         }
         finally
         {
@@ -350,7 +409,7 @@ public class CloudSyncService
     /// <summary>
     /// المنطق الداخلي لضغط قاعدة SQLite ورفعها إلى Google Drive بعد أخذ قفل المزامنة.
     /// </summary>
-    private async Task<BackupUploadResult> UploadCloudBackupCoreAsync(string tempDirectory)
+    private async Task<BackupUploadResult> UploadCloudBackupCoreAsync(string tempDirectory, string dataFingerprint)
     {
         // نتأكد من وجود متجر مسجل قبل البدء بالرفع.
         Store? store = await _storeService.GetStoreAsync();
@@ -371,8 +430,14 @@ public class CloudSyncService
             CompressDatabaseFile(tempDbPath, tempZipPath);
             string fileBase64 = Convert.ToBase64String(await File.ReadAllBytesAsync(tempZipPath));
 
-            // نرسل النسخة المضغوطة إلى سكربت Google Drive ونقرأ النتيجة.
-            return await SendBackupPayloadAsync(store, fileBase64);
+            // نرسل النسخة المضغوطة إلى سكربت Google Drive ونقرأ النتيجة ونرفق بصمة البيانات.
+            BackupUploadResult result = await SendBackupPayloadAsync(store, fileBase64);
+            if (result.Success)
+            {
+                result.DataFingerprint = dataFingerprint;
+            }
+
+            return result;
         }
         catch (TaskCanceledException)
         {

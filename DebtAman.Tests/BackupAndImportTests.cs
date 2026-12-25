@@ -1,5 +1,7 @@
 using System.IO.Compression;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Models;
+using DebtAman.Logic.Services;
 using Xunit;
 
 namespace DebtAman.Tests;
@@ -51,5 +53,61 @@ public class BackupAndImportTests
 
         Assert.Equal("بقالة الخير", importedStore.StoreName);
         Assert.Equal(1, await secondScope.CustomerService.GetActiveCountAsync());
+    }
+
+    [Fact]
+    public async Task BusinessDataFingerprint_IgnoresSubscriptionCheckDate_AndDetectsRealChanges()
+    {
+        await using TestDatabaseScope scope = await TestDatabaseScope.CreateAsync();
+        await scope.StoreService.RegisterStoreAsync("بقالة الخير", "736664065", "1111");
+
+        string initialFingerprint = await scope.StoreService.GetBusinessDataFingerprintAsync();
+        Assert.False(string.IsNullOrWhiteSpace(initialFingerprint));
+
+        // تحديث سجل فحص الاشتراك وحده لا يجب أن يغيّر البصمة.
+        await scope.SubscriptionRepository.AddAsync(new Subscription
+        {
+            Id = Guid.NewGuid().ToString(),
+            PlanType = "Trial",
+            StartDate = "2026-12-01",
+            EndDate = "2026-12-31",
+            IsActive = true,
+            LastCheckDate = "2026-12-16"
+        });
+        string afterSubFingerprint = await scope.StoreService.GetBusinessDataFingerprintAsync();
+        Assert.Equal(initialFingerprint, afterSubFingerprint);
+
+        // إضافة عميل وفاتورة يجب أن تغيّر البصمة فورًا.
+        Customer customer = await scope.CustomerService.AddAsync(new Customer
+        {
+            Name = "خالد علي",
+            Phone = "771234567",
+            CreditLimit = 50000m
+        });
+        string afterCustomerFingerprint = await scope.StoreService.GetBusinessDataFingerprintAsync();
+        Assert.NotEqual(initialFingerprint, afterCustomerFingerprint);
+
+        await scope.InvoiceService.AddQuickAsync(new Invoice
+        {
+            CustomerId = customer.Id,
+            Total = 4500m
+        });
+        string afterInvoiceFingerprint = await scope.StoreService.GetBusinessDataFingerprintAsync();
+        Assert.NotEqual(afterCustomerFingerprint, afterInvoiceFingerprint);
+
+        // إذا تطابقت البصمة المحفوظة مع الحالية، يجب أن يتخطى TryAutoBackupIfDueAsync الرفع حتى في يوم جديد.
+        using var httpClient = new HttpClient();
+        var syncService = new CloudSyncService(
+            new CloudSyncOptions { WebAppUrl = "https://invalid.local.test" },
+            scope.StoreService,
+            scope.SubscriptionRepository,
+            httpClient);
+
+        BackupUploadResult? skippedResult = await syncService.TryAutoBackupIfDueAsync(
+            scope.TempDirectory,
+            lastCloudBackupDay: "2020-01-01",
+            lastCloudBackupFingerprint: afterInvoiceFingerprint);
+
+        Assert.Null(skippedResult);
     }
 }
