@@ -37,6 +37,7 @@ public class DatabaseInitializer
           "Name" TEXT NOT NULL,
           "Phone" TEXT,
           "CreditLimit" INTEGER DEFAULT 0,
+          "AccountType" INTEGER NOT NULL DEFAULT 0,
           "IsDeleted" BOOLEAN NOT NULL DEFAULT 0,
           "CreatedAt" TEXT NOT NULL DEFAULT '',
           "UpdatedAt" TEXT NOT NULL DEFAULT ''
@@ -101,12 +102,24 @@ public class DatabaseInitializer
           ON "Invoices"("CustomerId", "IssueDate" DESC)
           WHERE "IsDeleted" = 0;
 
+        CREATE INDEX IF NOT EXISTS "idx_invoices_issue_date"
+          ON "Invoices"("IssueDate" DESC)
+          WHERE "IsDeleted" = 0;
+
         CREATE INDEX IF NOT EXISTS "idx_invoice_items_invoice"
           ON "InvoiceItems"("InvoiceId")
           WHERE "IsDeleted" = 0;
 
+        CREATE INDEX IF NOT EXISTS "idx_invoice_items_name"
+          ON "InvoiceItems"("ItemName")
+          WHERE "IsDeleted" = 0;
+
         CREATE INDEX IF NOT EXISTS "idx_payment_bonds_customer_date"
           ON "PaymentBonds"("CustomerId", "IssueDate" DESC)
+          WHERE "IsDeleted" = 0;
+
+        CREATE INDEX IF NOT EXISTS "idx_payment_bonds_issue_date"
+          ON "PaymentBonds"("IssueDate" DESC)
           WHERE "IsDeleted" = 0;
 
         CREATE UNIQUE INDEX IF NOT EXISTS "ux_payment_allocations_bond_invoice_active"
@@ -150,6 +163,9 @@ public class DatabaseInitializer
         // نضيف عمودي توثيق سياسة الخصوصية تلقائيًا لقواعد البيانات القديمة دون فقدان أي بيانات.
         await EnsureStorePrivacyColumnsAsync(connection, transaction);
 
+        // نضيف عمود نوع الحساب (عميل / مورد) تلقائيًا لقواعد البيانات القديمة دون فقدان أي بيانات.
+        await EnsureCustomerAccountTypeColumnAsync(connection, transaction);
+
         // نعتمد المعاملة لحفظ البنية في ملف قاعدة البيانات.
         await transaction.CommitAsync();
     }
@@ -186,5 +202,41 @@ public class DatabaseInitializer
             alterCmd.CommandText = "ALTER TABLE \"Stores\" ADD COLUMN \"PrivacyPolicyAcceptedAt\" TEXT NULL;";
             await alterCmd.ExecuteNonQueryAsync();
         }
+    }
+
+    /// <summary>
+    /// يتحقق من وجود عمود نوع الحساب (AccountType) في جدول Customers ويضيفه بأمان لقواعد البيانات القديمة
+    /// مع اعتبار جميع السجلات السابقة عملاء (0) تلقائيًا، ثم ينشئ الفهرس المساعد.
+    /// </summary>
+    private static async Task EnsureCustomerAccountTypeColumnAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var pragmaCmd = connection.CreateCommand())
+        {
+            pragmaCmd.Transaction = transaction;
+            pragmaCmd.CommandText = "PRAGMA table_info(\"Customers\");";
+            await using var reader = await pragmaCmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                existingColumns.Add(reader.GetString(1));
+            }
+        }
+
+        if (!existingColumns.Contains("AccountType"))
+        {
+            await using var alterCmd = connection.CreateCommand();
+            alterCmd.Transaction = transaction;
+            alterCmd.CommandText = "ALTER TABLE \"Customers\" ADD COLUMN \"AccountType\" INTEGER NOT NULL DEFAULT 0;";
+            await alterCmd.ExecuteNonQueryAsync();
+        }
+
+        await using var indexCmd = connection.CreateCommand();
+        indexCmd.Transaction = transaction;
+        indexCmd.CommandText = """
+            CREATE INDEX IF NOT EXISTS "idx_customers_account_type"
+              ON "Customers"("AccountType", "UpdatedAt" DESC)
+              WHERE "IsDeleted" = 0;
+            """;
+        await indexCmd.ExecuteNonQueryAsync();
     }
 }

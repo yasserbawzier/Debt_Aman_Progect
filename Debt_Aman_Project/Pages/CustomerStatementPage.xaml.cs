@@ -5,6 +5,7 @@ using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
 using DebtAman.Logic.Constants;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Models;
 using DebtAman.Logic.Services;
 using Microsoft.Maui.Controls.Shapes;
@@ -30,6 +31,7 @@ public partial class CustomerStatementPage : ContentPage
     private readonly TransactionService _transactionService;
     private readonly InvoiceService _invoiceService;
     private readonly PaymentBondService _paymentBondService;
+    private readonly CustomerService _customerService;
     private readonly StoreService _storeService;
     private readonly MessageTemplateService _messageTemplateService;
     private readonly StatementPdfService _statementPdfService;
@@ -43,15 +45,26 @@ public partial class CustomerStatementPage : ContentPage
     private bool _isLoading;
     private bool _hasMoreItems = true;
     private bool _unpaidOnly;
+    private bool _sinceLastClosure;
+    private CustomerClosureRange? _activeClosureRange;
     private bool _isInitializingDates;
     private bool _isExportingPdf;
+    private bool _isSendingTextStatement;
     private bool _isDownloadingAllParts;
     private bool _isDeleting;
+    private bool _isOpeningOverlay;
     private bool _isNavigatingBack;
     private int _reloadVersion;
     private string? _lastGeneratedPdfPath;
     private CancellationTokenSource? _pdfExportCts;
     private readonly List<GeneratedStatementFile> _generatedStatementFiles = new();
+
+    // النوافذ المنبثقة الثقيلة تُنشأ كسولًا عند الحاجة فقط (Lazy) لتسريع فتح شاشة كشف الحساب.
+    private PaymentBondDetailsControl? _paymentBondDetailsOverlay;
+    private InvoiceDetailsControl? _invoiceDetailsOverlay;
+    private AddInvoiceControl? _editInvoiceOverlay;
+    private AddPaymentBondControl? _editPaymentBondOverlay;
+    private StatementPdfReadyControl? _pdfReadyOverlay;
     private const double BusyButtonOpacity = 0.65;
     private const int LoadingRenderDelayMs = 90;
     private const int MaxFileNameCustomerLength = 40;
@@ -69,6 +82,7 @@ public partial class CustomerStatementPage : ContentPage
         TransactionService transactionService,
         InvoiceService invoiceService,
         PaymentBondService paymentBondService,
+        CustomerService customerService,
         StoreService storeService,
         MessageTemplateService messageTemplateService,
         StatementPdfService statementPdfService)
@@ -78,13 +92,14 @@ public partial class CustomerStatementPage : ContentPage
         _transactionService = transactionService;
         _invoiceService = invoiceService;
         _paymentBondService = paymentBondService;
+        _customerService = customerService;
         _storeService = storeService;
         _messageTemplateService = messageTemplateService;
         _statementPdfService = statementPdfService;
 
         StatementCollectionView.ItemsSource = _displayedTransactions;
         InitializeStaticVisuals();
-        CleanupOrphanStatementCacheFiles();
+        _ = Task.Run(CleanupOrphanStatementCacheFiles);
     }
 
     protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
@@ -101,6 +116,9 @@ public partial class CustomerStatementPage : ContentPage
     {
         _customer = customer;
         _unpaidOnly = false;
+        _sinceLastClosure = false;
+        _activeClosureRange = null;
+        PageTitleLabel.Text = AccountTypeLabels.StatementTitle(customer.AccountType);
         CustomerSubtitleLabel.Text = $"{customer.Name} — سجل الحركات والرصيد";
 
         // نضبط نطاق التاريخ الافتراضي لشهر كامل من تاريخ اليوم للخلف (مثل 11-06 إلى 12-06) بدون تشغيل الحدث مرتين.
@@ -110,7 +128,7 @@ public partial class CustomerStatementPage : ContentPage
         ToDatePicker.Date = today;
         _isInitializingDates = false;
 
-        UpdateUnpaidButtonStyle();
+        UpdateQuickFilterButtonsStyle();
     }
 
     protected override async void OnAppearing()
@@ -138,6 +156,12 @@ public partial class CustomerStatementPage : ContentPage
         try
         {
             string customerId = _customer.Id;
+
+            if (_sinceLastClosure)
+            {
+                await RefreshActiveClosureRangeAsync(customerId);
+            }
+
             TransactionQuery firstQuery = BuildCurrentQuery(PagingConstants.FirstPageNumber);
 
             Task<(decimal OpenInvoices, decimal OpenPayments, decimal Balance)> summaryTask =
@@ -166,19 +190,21 @@ public partial class CustomerStatementPage : ContentPage
 
     private void ApplySummaryVisuals(decimal balance)
     {
+        CustomerAccountType accountType = _customer?.AccountType ?? CustomerAccountType.Customer;
+        string statusText = AccountTypeLabels.BalanceStatusLabel(balance, accountType);
         BalanceLabel.Text = $"{Math.Abs(balance):N0} {CurrencySuffix}";
 
         if (balance > 0m)
         {
-            SetBannerStyle("ErrorRed", RedAccentColor, "Icon_CallMade", "عليه فلوس");
+            SetBannerStyle("ErrorRed", RedAccentColor, "Icon_CallMade", statusText);
         }
         else if (balance < 0m)
         {
-            SetBannerStyle("CreditBlue", BlueAccentColor, "Icon_CallReceived", "له فلوس");
+            SetBannerStyle("CreditBlue", BlueAccentColor, "Icon_CallReceived", statusText);
         }
         else
         {
-            SetBannerStyle("SuccessGreen", GreenAccentColor, "Icon_CheckCircle", "مسدّد بالكامل");
+            SetBannerStyle("SuccessGreen", GreenAccentColor, "Icon_CheckCircle", statusText);
         }
     }
 
@@ -263,10 +289,12 @@ public partial class CustomerStatementPage : ContentPage
     }
 
     /// <summary>
-    /// يبني كائن الاستعلام حسب وضع الفلترة: إما كل الفواتير غير المسددة للعميل أو الحركات حسب التاريخ.
+    /// يبني كائن الاستعلام حسب وضع الفلترة: كل الفواتير غير المسددة، أو من آخر إقفال بدقة الحركة، أو حسب التاريخ.
     /// </summary>
     private TransactionQuery BuildCurrentQuery(int pageNumber)
     {
+        bool applyClosureBoundary = !_unpaidOnly && _sinceLastClosure && _activeClosureRange is not null;
+
         return new TransactionQuery
         {
             CustomerId = _customer!.Id,
@@ -275,22 +303,32 @@ public partial class CustomerStatementPage : ContentPage
             // عند اختيار «الفواتير غير المسددة» نعرض كل الفواتير غير المسددة للعميل بغض النظر عن التاريخ.
             FromDate = _unpaidOnly ? null : FromDatePicker.Date,
             ToDate = _unpaidOnly ? null : ToDatePicker.Date,
+            AfterIssueDate = applyClosureBoundary ? _activeClosureRange!.AfterIssueDate : null,
+            AfterTypeCode = applyClosureBoundary ? _activeClosureRange!.AfterTypeCode : null,
+            AfterNumber = applyClosureBoundary ? _activeClosureRange!.AfterNumber : null,
+            AfterId = applyClosureBoundary ? _activeClosureRange!.AfterId : null,
             PageNumber = pageNumber,
             PageSize = PagingConstants.DefaultPageSize
         };
     }
 
-    private void UpdateUnpaidButtonStyle()
+    private void UpdateQuickFilterButtonsStyle()
     {
-        Color activeBg = GetColorResource("ErrorRed");
+        Color redBg = GetColorResource("ErrorRed");
+        Color navyBg = GetColorResource("BrandNavy");
         Color inactiveBg = GetColorResource("LightSurfaceLowest");
         Color inactiveStroke = GetColorResource("LightOutlineVariant");
         Color inactiveText = GetColorResource("LightOnSurfaceVariant");
 
-        UnpaidFilterButton.BackgroundColor = _unpaidOnly ? activeBg : inactiveBg;
-        UnpaidFilterButton.Stroke = _unpaidOnly ? activeBg : inactiveStroke;
+        UnpaidFilterButton.BackgroundColor = _unpaidOnly ? redBg : inactiveBg;
+        UnpaidFilterButton.Stroke = _unpaidOnly ? redBg : inactiveStroke;
         UnpaidFilterLabel.TextColor = _unpaidOnly ? Colors.White : inactiveText;
         UnpaidFilterIconPath.Fill = _unpaidOnly ? Colors.White : inactiveText;
+
+        LastClosureFilterButton.BackgroundColor = _sinceLastClosure ? navyBg : inactiveBg;
+        LastClosureFilterButton.Stroke = _sinceLastClosure ? navyBg : inactiveStroke;
+        LastClosureFilterLabel.TextColor = _sinceLastClosure ? Colors.White : inactiveText;
+        LastClosureFilterIconPath.Fill = _sinceLastClosure ? Colors.White : inactiveText;
     }
 
     private void InitializeStaticVisuals()
@@ -298,7 +336,9 @@ public partial class CustomerStatementPage : ContentPage
         BackIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ArrowForward");
         WalletIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Wallet");
         UnpaidFilterIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ListAlt");
+        LastClosureFilterIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
         PdfIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Summarize");
+        TextStatementIconPath.Data = IconGeometryHelper.GetGeometry("Icon_WhatsApp");
     }
 
     private async void OnDateRangeChanged(object? sender, DateChangedEventArgs e)
@@ -308,11 +348,13 @@ public partial class CustomerStatementPage : ContentPage
             return;
         }
 
-        // عند تغيير التاريخ نلغي وضع «غير المسددة فقط» تلقائيًا لعرض حركات النطاق الزمني المحدد.
-        if (_unpaidOnly)
+        // عند تغيير التاريخ يدويًا نلغي الفلاتر السريعة تلقائيًا لعرض حركات النطاق الزمني المحدد.
+        if (_unpaidOnly || _sinceLastClosure)
         {
             _unpaidOnly = false;
-            UpdateUnpaidButtonStyle();
+            _sinceLastClosure = false;
+            _activeClosureRange = null;
+            UpdateQuickFilterButtonsStyle();
         }
 
         await ReloadTransactionsAsync();
@@ -321,8 +363,67 @@ public partial class CustomerStatementPage : ContentPage
     private async void OnUnpaidFilterTapped(object? sender, TappedEventArgs e)
     {
         _unpaidOnly = !_unpaidOnly;
-        UpdateUnpaidButtonStyle();
+        if (_unpaidOnly)
+        {
+            _sinceLastClosure = false;
+            _activeClosureRange = null;
+        }
+
+        UpdateQuickFilterButtonsStyle();
         await ReloadTransactionsAsync();
+    }
+
+    private async void OnLastClosureFilterTapped(object? sender, TappedEventArgs e)
+    {
+        if (_customer is null)
+        {
+            return;
+        }
+
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            if (_sinceLastClosure)
+            {
+                _sinceLastClosure = false;
+                _activeClosureRange = null;
+                SetDatePickersSilently(DateTime.Today.AddMonths(-1), DateTime.Today);
+                UpdateQuickFilterButtonsStyle();
+                await ReloadTransactionsAsync();
+                return;
+            }
+
+            CustomerClosureRange? range = await RefreshActiveClosureRangeAsync(_customer.Id);
+            if (range is null)
+            {
+                await DisplayAlertAsync("تنبيه", "لا توجد حركات مسجلة لهذا الحساب بعد.", "حسناً");
+                return;
+            }
+
+            _unpaidOnly = false;
+            _sinceLastClosure = true;
+            UpdateQuickFilterButtonsStyle();
+            await ReloadTransactionsAsync();
+        }, nameof(OnLastClosureFilterTapped), this, "تعذّر حساب نطاق الحركات من آخر إقفال.");
+    }
+
+    private async Task<CustomerClosureRange?> RefreshActiveClosureRangeAsync(string customerId)
+    {
+        CustomerClosureRange? range = await Task.Run(() => _transactionService.GetLastClosureRangeAsync(customerId));
+        _activeClosureRange = range;
+        if (range is not null)
+        {
+            SetDatePickersSilently(range.FromDate, range.ToDate);
+        }
+
+        return range;
+    }
+
+    private void SetDatePickersSilently(DateTime fromDate, DateTime toDate)
+    {
+        _isInitializingDates = true;
+        FromDatePicker.Date = fromDate;
+        ToDatePicker.Date = toDate;
+        _isInitializingDates = false;
     }
 
     private void OnTransactionCardBindingContextChanged(object? sender, EventArgs e)
@@ -335,6 +436,83 @@ public partial class CustomerStatementPage : ContentPage
 
     private async void OnRemainingItemsThresholdReached(object? sender, EventArgs e) => await LoadNextPageAsync();
 
+    private PaymentBondDetailsControl EnsurePaymentBondDetailsOverlay()
+    {
+        if (_paymentBondDetailsOverlay is not null)
+        {
+            return _paymentBondDetailsOverlay;
+        }
+
+        _paymentBondDetailsOverlay = new PaymentBondDetailsControl { IsVisible = false };
+        _paymentBondDetailsOverlay.WhatsAppClicked += OnBondDetailsWhatsAppClicked;
+        _paymentBondDetailsOverlay.SmsClicked += OnBondDetailsSmsClicked;
+        _paymentBondDetailsOverlay.EditClicked += OnBondDetailsEditClicked;
+        _paymentBondDetailsOverlay.DeleteClicked += OnBondDetailsDeleteClicked;
+        _paymentBondDetailsOverlay.Closed += OnBondDetailsClosed;
+        OverlaysHost.Children.Add(_paymentBondDetailsOverlay);
+        return _paymentBondDetailsOverlay;
+    }
+
+    private InvoiceDetailsControl EnsureInvoiceDetailsOverlay()
+    {
+        if (_invoiceDetailsOverlay is not null)
+        {
+            return _invoiceDetailsOverlay;
+        }
+
+        _invoiceDetailsOverlay = new InvoiceDetailsControl { IsVisible = false };
+        _invoiceDetailsOverlay.WhatsAppClicked += OnInvoiceDetailsWhatsAppClicked;
+        _invoiceDetailsOverlay.SmsClicked += OnInvoiceDetailsSmsClicked;
+        _invoiceDetailsOverlay.EditClicked += OnInvoiceDetailsEditClicked;
+        _invoiceDetailsOverlay.DeleteClicked += OnInvoiceDetailsDeleteClicked;
+        _invoiceDetailsOverlay.Closed += OnInvoiceDetailsClosed;
+        OverlaysHost.Children.Add(_invoiceDetailsOverlay);
+        return _invoiceDetailsOverlay;
+    }
+
+    private AddInvoiceControl EnsureEditInvoiceOverlay()
+    {
+        if (_editInvoiceOverlay is not null)
+        {
+            return _editInvoiceOverlay;
+        }
+
+        _editInvoiceOverlay = new AddInvoiceControl { IsVisible = false };
+        _editInvoiceOverlay.Saved += OnEditInvoiceSaved;
+        _editInvoiceOverlay.Cancelled += OnEditInvoiceCancelled;
+        OverlaysHost.Children.Add(_editInvoiceOverlay);
+        return _editInvoiceOverlay;
+    }
+
+    private AddPaymentBondControl EnsureEditPaymentBondOverlay()
+    {
+        if (_editPaymentBondOverlay is not null)
+        {
+            return _editPaymentBondOverlay;
+        }
+
+        _editPaymentBondOverlay = new AddPaymentBondControl { IsVisible = false };
+        _editPaymentBondOverlay.Saved += OnEditBondSaved;
+        _editPaymentBondOverlay.Cancelled += OnEditBondCancelled;
+        OverlaysHost.Children.Add(_editPaymentBondOverlay);
+        return _editPaymentBondOverlay;
+    }
+
+    private StatementPdfReadyControl EnsurePdfReadyOverlay()
+    {
+        if (_pdfReadyOverlay is not null)
+        {
+            return _pdfReadyOverlay;
+        }
+
+        _pdfReadyOverlay = new StatementPdfReadyControl { IsVisible = false };
+        _pdfReadyOverlay.ShareRequested += OnPdfShareRequested;
+        _pdfReadyOverlay.ViewPdfRequested += OnPdfViewRequested;
+        _pdfReadyOverlay.Dismissed += OnPdfOverlayDismissed;
+        OverlaysHost.Children.Add(_pdfReadyOverlay);
+        return _pdfReadyOverlay;
+    }
+
     private async void OnTransactionCardClicked(object? sender, TransactionItem item)
     {
         if (item.Type == TransactionType.Invoice)
@@ -343,12 +521,19 @@ public partial class CustomerStatementPage : ContentPage
             return;
         }
 
-        PaymentBondDetailsOverlay.IsVisible = true;
-        PaymentBondDetailsOverlay.Load(item);
+        PaymentBondDetailsControl overlay = EnsurePaymentBondDetailsOverlay();
+        overlay.IsVisible = true;
+        overlay.Load(item);
     }
 
     private async Task OpenInvoiceDetailsAsync(TransactionItem invoiceItem)
     {
+        if (_isOpeningOverlay)
+        {
+            return;
+        }
+
+        _isOpeningOverlay = true;
         try
         {
             List<InvoiceItem>? items = null;
@@ -358,18 +543,35 @@ public partial class CustomerStatementPage : ContentPage
                 items = fullInvoice?.Items;
             }
 
-            InvoiceDetailsOverlay.IsVisible = true;
-            InvoiceDetailsOverlay.Load(invoiceItem, items);
+            InvoiceDetailsControl overlay = EnsureInvoiceDetailsOverlay();
+            overlay.IsVisible = true;
+            overlay.Load(invoiceItem, items);
         }
         catch (Exception)
         {
             await DisplayAlertAsync("تنبيه", "تعذّر تحميل تفاصيل الفاتورة.", "حسناً");
         }
+        finally
+        {
+            _isOpeningOverlay = false;
+        }
     }
 
-    private void OnInvoiceDetailsClosed(object? sender, EventArgs e) => InvoiceDetailsOverlay.IsVisible = false;
+    private void OnInvoiceDetailsClosed(object? sender, EventArgs e)
+    {
+        if (_invoiceDetailsOverlay is not null)
+        {
+            _invoiceDetailsOverlay.IsVisible = false;
+        }
+    }
 
-    private void OnBondDetailsClosed(object? sender, EventArgs e) => PaymentBondDetailsOverlay.IsVisible = false;
+    private void OnBondDetailsClosed(object? sender, EventArgs e)
+    {
+        if (_paymentBondDetailsOverlay is not null)
+        {
+            _paymentBondDetailsOverlay.IsVisible = false;
+        }
+    }
 
     private async void OnInvoiceDetailsWhatsAppClicked(object? sender, TransactionItem invoice)
     {
@@ -377,9 +579,9 @@ public partial class CustomerStatementPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatInvoiceMessage(
-                MessageTemplateStore.GetInvoiceTemplate(),
+                MessageTemplateStore.GetInvoiceTemplate(invoice.AccountType),
                 invoice,
-                InvoiceDetailsOverlay.CurrentItems,
+                _invoiceDetailsOverlay?.CurrentItems,
                 storeName);
             await OpenWhatsAppAsync(invoice.CustomerPhone, message);
         }, nameof(OnInvoiceDetailsWhatsAppClicked), this, "تعذّر تجهيز رسالة واتساب.");
@@ -391,12 +593,146 @@ public partial class CustomerStatementPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatInvoiceMessage(
-                MessageTemplateStore.GetInvoiceTemplate(),
+                MessageTemplateStore.GetInvoiceTemplate(invoice.AccountType),
                 invoice,
-                InvoiceDetailsOverlay.CurrentItems,
+                _invoiceDetailsOverlay?.CurrentItems,
                 storeName);
             await OpenSmsAsync(invoice.CustomerPhone, message);
         }, nameof(OnInvoiceDetailsSmsClicked), this, "تعذّر تجهيز الرسالة القصيرة.");
+    }
+
+    private async void OnInvoiceDetailsEditClicked(object? sender, TransactionItem invoice)
+    {
+        if (_isOpeningOverlay)
+        {
+            return;
+        }
+
+        _isOpeningOverlay = true;
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                Invoice? fullInvoice = await _invoiceService.GetByIdWithItemsAsync(invoice.Id);
+                if (fullInvoice is null)
+                {
+                    await DisplayAlertAsync("تنبيه", "تعذّر العثور على الفاتورة المطلوب تعديلها.", "حسناً");
+                    return;
+                }
+
+                Customer customer = await _customerService.GetByIdAsync(invoice.CustomerId)
+                    ?? _customer
+                    ?? new Customer { Id = invoice.CustomerId, Name = invoice.CustomerName, AccountType = invoice.AccountType };
+
+                if (_invoiceDetailsOverlay is not null)
+                {
+                    _invoiceDetailsOverlay.IsVisible = false;
+                }
+
+                AddInvoiceControl editOverlay = EnsureEditInvoiceOverlay();
+                editOverlay.IsVisible = true;
+                editOverlay.LoadForEdit(_invoiceService, customer, fullInvoice);
+            }, nameof(OnInvoiceDetailsEditClicked), this, "تعذّر فتح شاشة تعديل الفاتورة.");
+        }
+        finally
+        {
+            _isOpeningOverlay = false;
+        }
+    }
+
+    private async void OnBondDetailsEditClicked(object? sender, TransactionItem bond)
+    {
+        if (_isOpeningOverlay)
+        {
+            return;
+        }
+
+        _isOpeningOverlay = true;
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                PaymentBond? fullBond = await _paymentBondService.GetByIdWithAllocationsAsync(bond.Id);
+                if (fullBond is null)
+                {
+                    await DisplayAlertAsync("تنبيه", "تعذّر العثور على سند القبض المطلوب تعديله.", "حسناً");
+                    return;
+                }
+
+                Customer customer = await _customerService.GetByIdAsync(bond.CustomerId)
+                    ?? _customer
+                    ?? new Customer { Id = bond.CustomerId, Name = bond.CustomerName, AccountType = bond.AccountType };
+
+                if (_paymentBondDetailsOverlay is not null)
+                {
+                    _paymentBondDetailsOverlay.IsVisible = false;
+                }
+
+                AddPaymentBondControl editOverlay = EnsureEditPaymentBondOverlay();
+                editOverlay.IsVisible = true;
+                editOverlay.LoadForEdit(_paymentBondService, customer, fullBond);
+            }, nameof(OnBondDetailsEditClicked), this, "تعذّر فتح شاشة تعديل سند القبض.");
+        }
+        finally
+        {
+            _isOpeningOverlay = false;
+        }
+    }
+
+    private async void OnEditInvoiceSaved(object? sender, Invoice e)
+    {
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            if (_editInvoiceOverlay is not null)
+            {
+                _editInvoiceOverlay.IsVisible = false;
+            }
+
+            await RefreshCustomerAndStatementAsync();
+        }, nameof(OnEditInvoiceSaved), this, "تم حفظ التعديل لكن تعذّر تحديث كشف الحساب.");
+    }
+
+    private async void OnEditBondSaved(object? sender, PaymentBond e)
+    {
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            if (_editPaymentBondOverlay is not null)
+            {
+                _editPaymentBondOverlay.IsVisible = false;
+            }
+
+            await RefreshCustomerAndStatementAsync();
+        }, nameof(OnEditBondSaved), this, "تم حفظ التعديل لكن تعذّر تحديث كشف الحساب.");
+    }
+
+    private async Task RefreshCustomerAndStatementAsync()
+    {
+        if (_customer is not null)
+        {
+            Customer? refreshed = await _customerService.GetByIdAsync(_customer.Id);
+            if (refreshed is not null)
+            {
+                _customer = refreshed;
+            }
+        }
+
+        await RefreshStatementAsync();
+    }
+
+    private void OnEditInvoiceCancelled(object? sender, EventArgs e)
+    {
+        if (_editInvoiceOverlay is not null)
+        {
+            _editInvoiceOverlay.IsVisible = false;
+        }
+    }
+
+    private void OnEditBondCancelled(object? sender, EventArgs e)
+    {
+        if (_editPaymentBondOverlay is not null)
+        {
+            _editPaymentBondOverlay.IsVisible = false;
+        }
     }
 
     private async void OnInvoiceDetailsDeleteClicked(object? sender, TransactionItem invoice)
@@ -416,7 +752,10 @@ public partial class CustomerStatementPage : ContentPage
             }
 
             await _invoiceService.SoftDeleteAsync(invoice.Id);
-            InvoiceDetailsOverlay.IsVisible = false;
+            if (_invoiceDetailsOverlay is not null)
+            {
+                _invoiceDetailsOverlay.IsVisible = false;
+            }
             await RefreshStatementAsync();
         }
         catch (Exception ex)
@@ -436,7 +775,7 @@ public partial class CustomerStatementPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatReceiptMessage(
-                MessageTemplateStore.GetReceiptTemplate(),
+                MessageTemplateStore.GetReceiptTemplate(bond.AccountType),
                 bond,
                 storeName);
             await OpenWhatsAppAsync(bond.CustomerPhone, message);
@@ -449,7 +788,7 @@ public partial class CustomerStatementPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatReceiptMessage(
-                MessageTemplateStore.GetReceiptTemplate(),
+                MessageTemplateStore.GetReceiptTemplate(bond.AccountType),
                 bond,
                 storeName);
             await OpenSmsAsync(bond.CustomerPhone, message);
@@ -466,14 +805,17 @@ public partial class CustomerStatementPage : ContentPage
         _isDeleting = true;
         try
         {
-            bool confirmed = await DisplayAlertAsync("تأكيد الحذف", $"هل أنت متأكد من حذف سند القبض #RC-{bond.Number}؟", "حذف", "إلغاء");
+            bool confirmed = await DisplayAlertAsync("تأكيد الحذف", $"هل أنت متأكد من حذف {AccountTypeLabels.BondDefinite(bond.AccountType)} #RC-{bond.Number}؟", "حذف", "إلغاء");
             if (!confirmed)
             {
                 return;
             }
 
             await _paymentBondService.SoftDeleteAsync(bond.Id);
-            PaymentBondDetailsOverlay.IsVisible = false;
+            if (_paymentBondDetailsOverlay is not null)
+            {
+                _paymentBondDetailsOverlay.IsVisible = false;
+            }
             await RefreshStatementAsync();
         }
         catch (Exception ex)
@@ -491,7 +833,8 @@ public partial class CustomerStatementPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(phone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            string alert = AccountTypeLabels.NoPhoneAlert(_customer?.AccountType ?? CustomerAccountType.Customer);
+            await DisplayAlertAsync("تنبيه", alert, "حسناً");
             return;
         }
 
@@ -512,7 +855,8 @@ public partial class CustomerStatementPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(phone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            string alert = AccountTypeLabels.NoPhoneAlert(_customer?.AccountType ?? CustomerAccountType.Customer);
+            await DisplayAlertAsync("تنبيه", alert, "حسناً");
             return;
         }
 
@@ -548,7 +892,7 @@ public partial class CustomerStatementPage : ContentPage
         _pdfExportCts = new CancellationTokenSource();
         CancellationToken cancellationToken = _pdfExportCts.Token;
 
-        SetStatementLoadingVisible(true, "يرجى الانتظار قليلاً، جاري جلب حركات العميل...");
+        SetStatementLoadingVisible(true, $"يرجى الانتظار قليلاً، جاري جلب حركات {AccountTypeLabels.RoleDefinite(_customer.AccountType)}...");
 
         try
         {
@@ -599,6 +943,78 @@ public partial class CustomerStatementPage : ContentPage
         _pdfExportCts.Cancel();
     }
 
+    /// <summary>
+    /// يجهّز ملخص كشف الحساب النصي المطابق للفلتر الحالي (حسب قالب العميل/المورد في الإعدادات)
+    /// ويرسله عبر واتساب مباشرة إن توفّر رقم هاتف، أو يفتح نافذة المشاركة/النسخ للرسائل الطويلة أو بدون رقم.
+    /// </summary>
+    private async void OnSendTextStatementTapped(object? sender, TappedEventArgs e)
+    {
+        if (_customer is null || _isSendingTextStatement)
+        {
+            return;
+        }
+
+        _isSendingTextStatement = true;
+        SendTextStatementButton.Opacity = BusyButtonOpacity;
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                StatementPdfData summaryData = await BuildStatementTextDataAsync();
+                string template = MessageTemplateStore.GetStatementTemplate(_customer.AccountType);
+                string message = _messageTemplateService.FormatStatementTextMessage(template, summaryData);
+                string fullMessage = _messageTemplateService.AppendWhatsAppSignature(message);
+
+                bool canOpenDirectWhatsApp = !string.IsNullOrWhiteSpace(_customer.Phone) && fullMessage.Length <= 3500;
+                if (canOpenDirectWhatsApp)
+                {
+                    await OpenWhatsAppAsync(_customer.Phone, message);
+                    return;
+                }
+
+                await Share.Default.RequestAsync(new ShareTextRequest
+                {
+                    Title = AccountTypeLabels.StatementTitle(_customer.AccountType),
+                    Text = fullMessage
+                });
+            }, nameof(OnSendTextStatementTapped), this, "تعذّر تجهيز أو إرسال ملخص كشف الحساب النصي.");
+        }
+        finally
+        {
+            SendTextStatementButton.Opacity = 1;
+            _isSendingTextStatement = false;
+        }
+    }
+
+    private async Task<StatementPdfData> BuildStatementTextDataAsync()
+    {
+        Store? store = await Task.Run(() => _storeService.GetStoreAsync());
+        List<TransactionItem> transactions = await Task.Run(() =>
+            _transactionService.GetCustomerStatementForExportAsync(BuildCurrentQuery(1)));
+
+        decimal totalInvoices = transactions.Where(t => t.Type == TransactionType.Invoice).Sum(t => t.Amount);
+        decimal totalPayments = _unpaidOnly
+            ? transactions.Where(t => t.Type == TransactionType.Invoice).Sum(t => t.SettledAmount)
+            : transactions.Where(t => t.Type == TransactionType.PaymentBond).Sum(t => t.Amount);
+
+        return new StatementPdfData
+        {
+            StoreName = string.IsNullOrWhiteSpace(store?.StoreName) ? "أمان الديون" : store.StoreName,
+            StorePhone = store?.StorePhone ?? string.Empty,
+            CustomerName = _customer!.Name,
+            CustomerPhone = _customer.Phone ?? string.Empty,
+            AccountType = _customer.AccountType,
+            PeriodFromText = (FromDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            PeriodToText = (ToDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            IsUnpaidOnly = _unpaidOnly,
+            GeneratedAt = DateTime.Now,
+            Transactions = transactions,
+            TotalInvoices = totalInvoices,
+            TotalPayments = totalPayments,
+            NetBalance = totalInvoices - totalPayments
+        };
+    }
+
     private async Task<StatementPdfData> BuildStatementPdfDataAsync()
     {
         Store? store = await Task.Run(() => _storeService.GetStoreAsync());
@@ -609,7 +1025,10 @@ public partial class CustomerStatementPage : ContentPage
         byte[]? logoBytes = await TryLoadLogoBytesAsync();
 
         decimal totalInvoices = transactions.Where(t => t.Type == TransactionType.Invoice).Sum(t => t.Amount);
-        decimal totalPayments = transactions.Where(t => t.Type == TransactionType.PaymentBond).Sum(t => t.Amount);
+        // في وضع «الفواتير غير المسددة فقط» لا توجد صفوف سندات، لذا نحسب إجمالي المسدّد جزئيًا من SettledAmount للفواتير الظاهرة.
+        decimal totalPayments = _unpaidOnly
+            ? transactions.Where(t => t.Type == TransactionType.Invoice).Sum(t => t.SettledAmount)
+            : transactions.Where(t => t.Type == TransactionType.PaymentBond).Sum(t => t.Amount);
 
         return new StatementPdfData
         {
@@ -617,6 +1036,7 @@ public partial class CustomerStatementPage : ContentPage
             StorePhone = store?.StorePhone ?? string.Empty,
             CustomerName = _customer!.Name,
             CustomerPhone = _customer.Phone ?? string.Empty,
+            AccountType = _customer.AccountType,
             PeriodFromText = (FromDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             PeriodToText = (ToDatePicker.Date ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             IsUnpaidOnly = _unpaidOnly,
@@ -673,8 +1093,9 @@ public partial class CustomerStatementPage : ContentPage
         if (_generatedStatementFiles.Count == 1)
         {
             _lastGeneratedPdfPath = _generatedStatementFiles[0].CacheFilePath;
-            PdfReadyOverlay.Load(_customer!.Name);
-            PdfReadyOverlay.IsVisible = true;
+            StatementPdfReadyControl pdfOverlay = EnsurePdfReadyOverlay();
+            pdfOverlay.Load(_customer!.Name);
+            pdfOverlay.IsVisible = true;
             await OpenGeneratedPdfAsync();
             return;
         }
@@ -956,7 +1377,10 @@ public partial class CustomerStatementPage : ContentPage
     /// </summary>
     private void OnPdfOverlayDismissed(object? sender, EventArgs e)
     {
-        PdfReadyOverlay.IsVisible = false;
+        if (_pdfReadyOverlay is not null)
+        {
+            _pdfReadyOverlay.IsVisible = false;
+        }
         DeleteGeneratedPdfFile();
     }
 
@@ -1092,22 +1516,36 @@ public partial class CustomerStatementPage : ContentPage
             return true;
         }
 
-        if (PdfReadyOverlay.IsVisible)
+        if (_pdfReadyOverlay is { IsVisible: true })
         {
-            PdfReadyOverlay.IsVisible = false;
+            _pdfReadyOverlay.IsVisible = false;
             DeleteGeneratedPdfFile();
             return true;
         }
 
-        if (InvoiceDetailsOverlay.IsVisible)
+        if (_editInvoiceOverlay is { IsVisible: true })
         {
-            InvoiceDetailsOverlay.IsVisible = false;
+            _editInvoiceOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard();
             return true;
         }
 
-        if (PaymentBondDetailsOverlay.IsVisible)
+        if (_editPaymentBondOverlay is { IsVisible: true })
         {
-            PaymentBondDetailsOverlay.IsVisible = false;
+            _editPaymentBondOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard();
+            return true;
+        }
+
+        if (_invoiceDetailsOverlay is { IsVisible: true })
+        {
+            _invoiceDetailsOverlay.IsVisible = false;
+            return true;
+        }
+
+        if (_paymentBondDetailsOverlay is { IsVisible: true })
+        {
+            _paymentBondDetailsOverlay.IsVisible = false;
             return true;
         }
 

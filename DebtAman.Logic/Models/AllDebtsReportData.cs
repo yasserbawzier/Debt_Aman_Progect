@@ -28,6 +28,18 @@ public class AllDebtsReportData
     /// <summary>الإجمالي العام للمبالغ التي للعملاء (الأرصدة الدائنة) بالريال اليمني.</summary>
     public decimal TotalCredit { get; set; }
 
+    /// <summary>قائمة الموردين الذين لهم فلوس (Balance موجب).</summary>
+    public List<Customer> SupplierCreditors { get; set; } = new();
+
+    /// <summary>إجمالي مستحقات الموردين (المبالغ التي للموردين) بالريال اليمني.</summary>
+    public decimal TotalSupplierCredit { get; set; }
+
+    /// <summary>قائمة الموردين الذين عليهم فلوس (Balance سالب).</summary>
+    public List<Customer> SupplierDebtors { get; set; } = new();
+
+    /// <summary>إجمالي المبالغ التي على الموردين بالريال اليمني.</summary>
+    public decimal TotalSupplierDebt { get; set; }
+
     /// <summary>بيانات صورة شعار التطبيق (PNG) لتضمينها داخل التقرير أوفلاين.</summary>
     public byte[]? LogoBytes { get; set; }
 }

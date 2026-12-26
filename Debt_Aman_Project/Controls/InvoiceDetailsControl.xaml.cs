@@ -1,5 +1,6 @@
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 
 namespace Debt_Aman_Project.Controls;
 
@@ -12,7 +13,8 @@ public partial class InvoiceDetailsControl : ContentView
     // ثوابت النصوص والعملة (الريال اليمني).
     private const string CurrencySuffix = "ر.ي";
     private const string QuickSubtitle = "فاتورة سريعة";
-    private const string DetailedSubtitle = "فاتورة مبيعات تفصيلية";
+    private const string DetailedSalesSubtitle = "فاتورة مبيعات تفصيلية";
+    private const string DetailedPurchasesSubtitle = "فاتورة مشتريات تفصيلية";
     private const string NoPhoneText = "بدون رقم هاتف";
     private const string NoNotesText = "لا توجد ملاحظات";
 
@@ -28,6 +30,9 @@ public partial class InvoiceDetailsControl : ContentView
 
     /// <summary>حدث عند الضغط على «إرسال رسالة SMS».</summary>
     public event EventHandler<TransactionItem>? SmsClicked;
+
+    /// <summary>حدث عند الضغط على «تعديل».</summary>
+    public event EventHandler<TransactionItem>? EditClicked;
 
     /// <summary>حدث عند الضغط على «حذف».</summary>
     public event EventHandler<TransactionItem>? DeleteClicked;
@@ -55,7 +60,11 @@ public partial class InvoiceDetailsControl : ContentView
         _currentInvoice = invoiceTransaction;
         _currentItems = items;
 
-        InvoiceTypeSubtitleLabel.Text = invoiceTransaction.IsDetailed ? DetailedSubtitle : QuickSubtitle;
+        bool isSupplier = AccountTypeLabels.IsSupplier(invoiceTransaction.AccountType);
+        string detailedSubtitle = isSupplier ? DetailedPurchasesSubtitle : DetailedSalesSubtitle;
+        InvoiceTypeSubtitleLabel.Text = invoiceTransaction.IsDetailed ? detailedSubtitle : QuickSubtitle;
+        AccountNameFieldLabel.Text = AccountTypeLabels.NameField(invoiceTransaction.AccountType);
+        AccountPhoneFieldLabel.Text = AccountTypeLabels.PhoneField(invoiceTransaction.AccountType);
         InvoiceCodeLabel.Text = $"#INV-{invoiceTransaction.Number}";
         AmountLabel.Text = $"{invoiceTransaction.Amount:N0} {CurrencySuffix}";
         CustomerNameLabel.Text = invoiceTransaction.CustomerName;
@@ -92,7 +101,7 @@ public partial class InvoiceDetailsControl : ContentView
         Color dividerColor = GetColorResource("LightOutlineVariant");
         foreach (InvoiceItem item in items)
         {
-            decimal lineTotal = Math.Round(item.Quantity * item.UnitPrice, 0, MidpointRounding.AwayFromZero);
+            decimal lineTotal = InvoiceItemCalculator.CalculateLineTotal(item.Quantity, item.UnitPrice);
             ItemsRowsContainer.Children.Add(BuildItemRowView(item, lineTotal, dividerColor));
             ItemsRowsContainer.Children.Add(new BoxView { HeightRequest = 1, Color = dividerColor });
         }
@@ -155,6 +164,7 @@ public partial class InvoiceDetailsControl : ContentView
         NotesIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
         WhatsAppIconPath.Data = IconGeometryHelper.GetGeometry("Icon_WhatsApp");
         SmsIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
+        EditIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Edit");
         DeleteIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Delete");
     }
 
@@ -176,6 +186,11 @@ public partial class InvoiceDetailsControl : ContentView
     private void OnSmsTapped(object? sender, TappedEventArgs e)
     {
         if (_currentInvoice is not null) SmsClicked?.Invoke(this, _currentInvoice);
+    }
+
+    private void OnEditTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentInvoice is not null) EditClicked?.Invoke(this, _currentInvoice);
     }
 
     private void OnDeleteTapped(object? sender, TappedEventArgs e)

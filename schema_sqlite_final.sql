@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS "Customers" (
   "Name" TEXT NOT NULL,                        -- اسم العميل
   "Phone" TEXT,                                -- رقم هاتف العميل (للتواصل وإرسال الكشوفات عبر الواتساب)
   "CreditLimit" INTEGER DEFAULT 0,             -- الحد الائتماني المسموح به للدين (0 = غير محدد)
+  "AccountType" INTEGER NOT NULL DEFAULT 0,    -- 0 = عميل، 1 = مورد
   "IsDeleted" BOOLEAN NOT NULL DEFAULT 0,      -- 1 = عميل ملغي/محذوف منطقياً
   "CreatedAt" TEXT NOT NULL DEFAULT '',
   "UpdatedAt" TEXT NOT NULL DEFAULT ''
@@ -118,14 +119,29 @@ CREATE INDEX IF NOT EXISTS "idx_invoices_customer_date"
   ON "Invoices"("CustomerId", "IssueDate" DESC)
   WHERE "IsDeleted" = 0;
 
+-- تسريع جلب أحدث الفواتير العامة مرتبة بالتاريخ في شاشة الحركات
+CREATE INDEX IF NOT EXISTS "idx_invoices_issue_date"
+  ON "Invoices"("IssueDate" DESC)
+  WHERE "IsDeleted" = 0;
+
 -- تسريع جلب أصناف الفاتورة التفصيلية النشطة
 CREATE INDEX IF NOT EXISTS "idx_invoice_items_invoice"
   ON "InvoiceItems"("InvoiceId")
   WHERE "IsDeleted" = 0;
 
+-- تسريع الإكمال التلقائي لأسماء المنتجات أثناء كتابة الفاتورة التفصيلية
+CREATE INDEX IF NOT EXISTS "idx_invoice_items_name"
+  ON "InvoiceItems"("ItemName")
+  WHERE "IsDeleted" = 0;
+
 -- تسريع جلب سندات قبض العميل النشطة (الأحدث أولاً) وحساب مجموع سداداته بـ SUM
 CREATE INDEX IF NOT EXISTS "idx_payment_bonds_customer_date"
   ON "PaymentBonds"("CustomerId", "IssueDate" DESC)
+  WHERE "IsDeleted" = 0;
+
+-- تسريع جلب أحدث السندات العامة مرتبة بالتاريخ في شاشة الحركات
+CREATE INDEX IF NOT EXISTS "idx_payment_bonds_issue_date"
+  ON "PaymentBonds"("IssueDate" DESC)
   WHERE "IsDeleted" = 0;
 
 -- منع تكرار توزيع نفس السند على نفس الفاتورة للسجلات النشطة، وتسريع البحث برقم السند

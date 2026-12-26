@@ -42,11 +42,13 @@
                     <!-- 1. رأس النافذة: العنوان يمينًا وزر الإغلاق X يسارًا -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
                         <VerticalStackLayout Grid.Column="0" Spacing="1" VerticalOptions="Center">
-                            <Label Text="تفاصيل العميل"
+                            <Label x:Name="DetailsTitleLabel"
+                                   Text="تفاصيل العميل"
                                    FontFamily="CairoBold"
                                    FontSize="18"
                                    TextColor="{StaticResource LightPrimary}" />
-                            <Label Text="بيانات العميل والرصيد الحالي"
+                            <Label x:Name="DetailsSubtitleLabel"
+                                   Text="بيانات العميل والرصيد الحالي"
                                    FontFamily="CairoRegular"
                                    FontSize="12"
                                    TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -142,8 +144,9 @@
                                 </Grid>
                             </Border>
 
-                            <!-- عنوان قسم بيانات العميل -->
-                            <Label Text="بيانات العميل"
+                            <!-- عنوان قسم بيانات العميل / المورد -->
+                            <Label x:Name="DetailsSectionLabel"
+                                   Text="بيانات العميل"
                                    FontFamily="CairoBold"
                                    FontSize="13"
                                    TextColor="{StaticResource LightOnSurfaceVariant}"
@@ -163,7 +166,8 @@
                                               Fill="{StaticResource LightOnSurfaceVariant}"
                                               Aspect="Uniform"
                                               VerticalOptions="Center" />
-                                        <Label Text="اسم العميل"
+                                        <Label x:Name="NameFieldLabel"
+                                               Text="اسم العميل"
                                                FontFamily="CairoRegular"
                                                FontSize="12"
                                                TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -193,7 +197,8 @@
                                                   Fill="{StaticResource LightOnSurfaceVariant}"
                                                   Aspect="Uniform"
                                                   VerticalOptions="Center" />
-                                            <Label Text="رقم العميل"
+                                            <Label x:Name="PhoneFieldLabel"
+                                                   Text="رقم العميل"
                                                    FontFamily="CairoRegular"
                                                    FontSize="12"
                                                    TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -365,7 +370,8 @@
                                               Fill="{StaticResource White}"
                                               Aspect="Uniform"
                                               VerticalOptions="Center" />
-                                        <Label Text="تعديل العميل"
+                                        <Label x:Name="EditButtonLabel"
+                                               Text="تعديل العميل"
                                                FontFamily="CairoBold"
                                                FontSize="12"
                                                TextColor="{StaticResource White}"
@@ -390,7 +396,8 @@
                                               Fill="{StaticResource ErrorRed}"
                                               Aspect="Uniform"
                                               VerticalOptions="Center" />
-                                        <Label Text="حذف العميل"
+                                        <Label x:Name="DeleteButtonLabel"
+                                               Text="حذف العميل"
                                                FontFamily="CairoBold"
                                                FontSize="12"
                                                TextColor="{StaticResource ErrorRed}"

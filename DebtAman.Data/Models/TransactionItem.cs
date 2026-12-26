@@ -64,4 +64,7 @@ public class TransactionItem
 
     /// <summary>تاريخ ووقت إصدار الحركة بصيغة ISO8601.</summary>
     public string IssueDate { get; set; } = string.Empty;
+
+    /// <summary>نوع الحساب المرتبط بالحركة (عميل أو مورد).</summary>
+    public CustomerAccountType AccountType { get; set; } = CustomerAccountType.Customer;
 }

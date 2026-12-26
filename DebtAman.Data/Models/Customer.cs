@@ -1,11 +1,27 @@
 namespace DebtAman.Data.Models;
 
 /// <summary>
-/// كلاس يمثّل بيانات عميل واحد مع رصيده المحسوب لحظيًا من قاعدة البيانات.
+/// نوع الحساب في دفتر الديون: عميل (مدين لك) أو مورد (دائن عليك).
+/// </summary>
+public enum CustomerAccountType
+{
+    /// <summary>عميل يشتري من المتجر (موجب = عليه فلوس).</summary>
+    Customer = 0,
+
+    /// <summary>مورد يزوّد المتجر بالبضاعة (موجب = له فلوس).</summary>
+    Supplier = 1
+}
+
+/// <summary>
+/// كلاس يمثّل بيانات عميل أو مورد واحد مع رصيده المحسوب لحظيًا من قاعدة البيانات.
 /// حقل الرصيد لا يُخزّن كعمود في جدول Customers، بل يُحسب دائمًا بـ SUM من الفواتير والسندات.
 /// </summary>
 public class Customer
 {
+    /// <summary>
+    /// نوع الحساب: عميل (0) أو مورد (1). القيمة الافتراضية عميل للتوافق الكامل مع قواعد البيانات القديمة.
+    /// </summary>
+    public CustomerAccountType AccountType { get; set; } = CustomerAccountType.Customer;
     /// <summary>
     /// المعرّف الفريد للعميل بصيغة GUID.
     /// </summary>

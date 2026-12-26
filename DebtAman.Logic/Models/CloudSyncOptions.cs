@@ -24,5 +24,5 @@ public class CloudSyncOptions
     /// <summary>
     /// مهلة انتظار رفع النسخة الاحتياطية المضغوطة بالثواني.
     /// </summary>
-    public int BackupTimeoutSeconds { get; set; } = 60;
+    public int BackupTimeoutSeconds { get; set; } = 180;
 }

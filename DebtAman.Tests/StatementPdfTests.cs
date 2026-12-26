@@ -99,6 +99,32 @@ public class StatementPdfTests
     }
 
     [Fact]
+    public void FormatSupplierMessage_InvertsBalanceStatusPhrase()
+    {
+        var service = new MessageTemplateService();
+        var supplierWithCredit = new Customer
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = "مورد الخير",
+            AccountType = CustomerAccountType.Supplier,
+            Balance = 12000m
+        };
+        var supplierOwingUs = new Customer
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = "مورد الخير",
+            AccountType = CustomerAccountType.Supplier,
+            Balance = -5000m
+        };
+
+        string creditMsg = service.FormatCustomerMessage(null, supplierWithCredit, "بقالة الخير");
+        string debtMsg = service.FormatCustomerMessage(null, supplierOwingUs, "بقالة الخير");
+
+        Assert.Contains("• الحالة: لك رصيد\n", creditMsg, StringComparison.Ordinal);
+        Assert.Contains("• الحالة: عليك رصيد\n", debtMsg, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void FormatInvoiceMessage_DetailedInvoice_ListsTwoLineItemsBeforeTotals()
     {
         var service = new MessageTemplateService();
@@ -130,6 +156,136 @@ public class StatementPdfTests
         Assert.Contains("• الإجمالي: 10,000 ر.ي", message, StringComparison.Ordinal);
         Assert.Contains("• المدفوع: 2,000 ر.ي", message, StringComparison.Ordinal);
         Assert.Contains("• المتبقي: 8,000 ر.ي", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildStatementPdfParts_SupplierMultiPart_PreservesSupplierLabelsAndDirection()
+    {
+        var service = new StatementPdfService();
+        StatementPdfData data = CreateSampleStatementData(120);
+        data.AccountType = CustomerAccountType.Supplier;
+
+        List<StatementPdfPart> parts = service.BuildStatementParts(data, "مورد_تجريبي");
+
+        Assert.Equal(2, parts.Count);
+        foreach (StatementPdfPart part in parts)
+        {
+            Assert.Contains("بيانات المورد", part.FullHtml, StringComparison.Ordinal);
+            Assert.DoesNotContain("بيانات العميل", part.FullHtml, StringComparison.Ordinal);
+            Assert.Contains("الرصيد المستحق للمورد", part.FullHtml, StringComparison.Ordinal);
+            Assert.Contains("له</td>", part.FullHtml, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void BuildStatementPdfParts_SupplierSinglePart_UsesSupplierStatementTitle()
+    {
+        var service = new StatementPdfService();
+        StatementPdfData data = CreateSampleStatementData(5);
+        data.AccountType = CustomerAccountType.Supplier;
+
+        List<StatementPdfPart> parts = service.BuildStatementParts(data, "مورد_تجريبي");
+
+        Assert.Single(parts);
+        Assert.Equal("كشف حساب المورد", parts[0].DisplayTitle);
+    }
+
+    [Fact]
+    public void BuildStatementHtml_UnpaidOnlyWithPartialPayment_ShowsPaidColumnAndAccurateRunningBalance()
+    {
+        var service = new StatementPdfService();
+        var data = new StatementPdfData
+        {
+            StoreName = "بقالة الخير",
+            CustomerName = "أحمد سالم",
+            IsUnpaidOnly = true,
+            Transactions =
+            [
+                new TransactionItem
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    Type = TransactionType.Invoice,
+                    Number = 101,
+                    Amount = 10000m,
+                    SettledAmount = 4000m,
+                    IssueDate = "2026-11-10T10:00:00",
+                    CustomerName = "أحمد سالم"
+                },
+                new TransactionItem
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    Type = TransactionType.Invoice,
+                    Number = 102,
+                    Amount = 5000m,
+                    SettledAmount = 0m,
+                    IssueDate = "2026-11-12T10:00:00",
+                    CustomerName = "أحمد سالم"
+                }
+            ],
+            TotalInvoices = 15000m,
+            TotalPayments = 4000m,
+            NetBalance = 11000m
+        };
+
+        string html = service.BuildStatementHtml(data);
+
+        Assert.Contains("المسدّد", html, StringComparison.Ordinal);
+        Assert.Contains("4,000 ر.ي", html, StringComparison.Ordinal);
+        Assert.Contains("6,000 ر.ي عليه", html, StringComparison.Ordinal);
+        Assert.Contains("11,000 ر.ي عليه", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FormatStatementTextMessage_SupportsCustomerSupplierUnpaidAndTruncatesLongLists()
+    {
+        var templateService = new MessageTemplateService();
+        StatementPdfData supplierData = CreateSampleStatementData(30);
+        supplierData.AccountType = CustomerAccountType.Supplier;
+        supplierData.CustomerName = "مورد الخير";
+        supplierData.IsUnpaidOnly = false;
+
+        string supplierMsg = templateService.FormatStatementTextMessage(null, supplierData);
+        Assert.Contains("مرحباً مورد الخير", supplierMsg, StringComparison.Ordinal);
+        Assert.Contains("إجمالي الفواتير", supplierMsg, StringComparison.Ordinal);
+        Assert.Contains("إجمالي السداد", supplierMsg, StringComparison.Ordinal);
+        Assert.Contains("لك رصيد", supplierMsg, StringComparison.Ordinal);
+        Assert.DoesNotContain("الحركات:", supplierMsg, StringComparison.Ordinal);
+        Assert.DoesNotContain("#INV-", supplierMsg, StringComparison.Ordinal);
+
+        string customWithTransactions = templateService.FormatStatementTextMessage(
+            MessageTemplateService.LegacySupplierStatementTemplate,
+            supplierData);
+        Assert.Contains("... وعدد 5 حركة أقدم", customWithTransactions, StringComparison.Ordinal);
+
+        var unpaidData = new StatementPdfData
+        {
+            StoreName = "بقالة الخير",
+            CustomerName = "خالد علي",
+            AccountType = CustomerAccountType.Customer,
+            IsUnpaidOnly = true,
+            Transactions =
+            [
+                new TransactionItem
+                {
+                    Type = TransactionType.Invoice,
+                    Number = 201,
+                    Amount = 10000m,
+                    SettledAmount = 3000m,
+                    IssueDate = "2026-12-01T10:00:00",
+                    CustomerName = "خالد علي"
+                }
+            ],
+            TotalInvoices = 10000m,
+            TotalPayments = 3000m,
+            NetBalance = 7000m
+        };
+
+        string unpaidMsg = templateService.FormatStatementTextMessage(null, unpaidData);
+        Assert.Contains("الفواتير غير المسددة", unpaidMsg, StringComparison.Ordinal);
+        Assert.Contains("10,000", unpaidMsg, StringComparison.Ordinal);
+        Assert.Contains("3,000", unpaidMsg, StringComparison.Ordinal);
+        Assert.Contains("7,000", unpaidMsg, StringComparison.Ordinal);
+        Assert.DoesNotContain("الحركات:", unpaidMsg, StringComparison.Ordinal);
     }
 
     private static StatementPdfData CreateSampleStatementData(int transactionCount)

@@ -3,6 +3,7 @@ using System.Globalization;
 using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Models;
 using DebtAman.Logic.Services;
 using Microsoft.Maui.Controls.Shapes;
@@ -21,7 +22,7 @@ public partial class SettingsPage : ContentPage
     // رقم واتساب الدعم الفني والمبرمج بالصيغة الدولية (اليمن 967).
     private const string DeveloperWhatsAppPhone = "967736664065";
 
-    private enum TemplateKind { Receipt, Invoice, Customer }
+    private enum TemplateKind { Receipt, Invoice, Customer, Statement }
 
     private readonly StoreService _storeService;
     private readonly CloudSyncService _cloudSyncService;
@@ -29,11 +30,15 @@ public partial class SettingsPage : ContentPage
     private readonly CustomerService _customerService;
     private readonly AllDebtsReportPdfService _allDebtsReportPdfService;
     private TemplateKind _activeTemplate = TemplateKind.Receipt;
+    private CustomerAccountType _activeTemplateAccountType = CustomerAccountType.Customer;
     private bool _isCloudSyncing;
     private bool _isLocalBackingUp;
     private bool _isRefreshingSubscription;
     private bool _isExportingAllDebtsPdf;
     private bool _isDownloadingAllReports;
+    private bool _isLoggingOut;
+    private bool _isOpeningSupport;
+    private bool _isOpeningPrivacy;
     private CancellationTokenSource? _allDebtsExportCts;
     private string? _lastAllDebtsPdfPath;
     private readonly List<GeneratedReportFile> _generatedAllDebtsFiles = new();
@@ -42,6 +47,7 @@ public partial class SettingsPage : ContentPage
 
     private sealed record GeneratedReportFile(
         bool IsCreditSection,
+        bool IsSupplierSection,
         string DisplayTitle,
         string Subtitle,
         string SuggestedFileName,
@@ -63,7 +69,8 @@ public partial class SettingsPage : ContentPage
         _allDebtsReportPdfService = allDebtsReportPdfService;
 
         InitializeStaticVisuals();
-        SelectTemplateTab(TemplateKind.Receipt);
+        PopupLayoutHelper.AttachAdaptiveScrollHeight(TemplateEditorOverlay, TemplateEditorBodyScrollView, hasFooterButton: true);
+        SelectTemplateAccountType(CustomerAccountType.Customer);
         CleanupOrphanReportCacheFiles();
     }
 
@@ -185,10 +192,12 @@ public partial class SettingsPage : ContentPage
         }
 
         _isRefreshingSubscription = true;
+        SetActionBusy(RefreshSubscriptionButton, true, RefreshSubscriptionSpinner, RefreshSubscriptionIconPath);
         RefreshSubscriptionLabel.Text = "جاري تحديث الاشتراك...";
 
         try
         {
+            await Task.Delay(LoadingRenderDelayMs);
             string deviceId = DeviceIdHelper.GetOrCreateDeviceId();
             SubscriptionSummary? updatedSummary = await _cloudSyncService.RefreshSubscriptionNowAsync(deviceId);
 
@@ -212,6 +221,7 @@ public partial class SettingsPage : ContentPage
         finally
         {
             RefreshSubscriptionLabel.Text = "تحديث حالة الاشتراك";
+            SetActionBusy(RefreshSubscriptionButton, false, RefreshSubscriptionSpinner, RefreshSubscriptionIconPath);
             _isRefreshingSubscription = false;
         }
     }
@@ -224,8 +234,8 @@ public partial class SettingsPage : ContentPage
         _activeTemplate = kind;
         UpdateTemplateTabsStyle(kind);
 
-        (string title, string _, string _, string[] variables) = GetTemplateConfig(kind);
-        string currentTemplate = GetStoredTemplate(kind);
+        (string title, string _, string _, string[] variables) = GetTemplateConfig(kind, _activeTemplateAccountType);
+        string currentTemplate = GetStoredTemplate(kind, _activeTemplateAccountType);
         TemplateTitleLabel.Text = title;
         PopupTemplateTitleLabel.Text = title;
         TemplatePreviewLabel.Text = currentTemplate;
@@ -233,21 +243,60 @@ public partial class SettingsPage : ContentPage
         BuildVariableChips(variables);
     }
 
-    private static string GetStoredTemplate(TemplateKind kind)
+    private static string GetStoredTemplate(TemplateKind kind, CustomerAccountType accountType)
     {
         return kind switch
         {
-            TemplateKind.Invoice => MessageTemplateStore.GetInvoiceTemplate(),
-            TemplateKind.Customer => MessageTemplateStore.GetCustomerTemplate(),
-            _ => MessageTemplateStore.GetReceiptTemplate()
+            TemplateKind.Invoice => MessageTemplateStore.GetInvoiceTemplate(accountType),
+            TemplateKind.Customer => MessageTemplateStore.GetCustomerTemplate(accountType),
+            TemplateKind.Statement => MessageTemplateStore.GetStatementTemplate(accountType),
+            _ => MessageTemplateStore.GetReceiptTemplate(accountType)
         };
+    }
+
+    private void OnCustomersTemplateTypeTapped(object? sender, TappedEventArgs e)
+    {
+        if (_activeTemplateAccountType != CustomerAccountType.Customer)
+        {
+            SelectTemplateAccountType(CustomerAccountType.Customer);
+        }
+    }
+
+    private void OnSuppliersTemplateTypeTapped(object? sender, TappedEventArgs e)
+    {
+        if (_activeTemplateAccountType != CustomerAccountType.Supplier)
+        {
+            SelectTemplateAccountType(CustomerAccountType.Supplier);
+        }
+    }
+
+    private void SelectTemplateAccountType(CustomerAccountType accountType)
+    {
+        _activeTemplateAccountType = accountType;
+        bool isSupplier = accountType == CustomerAccountType.Supplier;
+
+        Color activeBg = GetColorResource("BrandNavy");
+        Color inactiveText = GetColorResource("LightOnSurfaceVariant");
+
+        TemplateCustomersButton.BackgroundColor = isSupplier ? Colors.Transparent : activeBg;
+        TemplateCustomersLabel.TextColor = isSupplier ? inactiveText : Colors.White;
+        TemplateCustomersLabel.FontFamily = isSupplier ? "CairoSemiBold" : "CairoBold";
+
+        TemplateSuppliersButton.BackgroundColor = isSupplier ? activeBg : Colors.Transparent;
+        TemplateSuppliersLabel.TextColor = isSupplier ? Colors.White : inactiveText;
+        TemplateSuppliersLabel.FontFamily = isSupplier ? "CairoBold" : "CairoSemiBold";
+
+        ReceiptTabLabel.Text = isSupplier ? "سند السداد" : "سند القبض";
+        CustomerTabLabel.Text = isSupplier ? "تفاصيل المورد" : "تفاصيل العميل";
+
+        SelectTemplateTab(_activeTemplate);
     }
 
     private void OnOpenTemplateEditorTapped(object? sender, TappedEventArgs e)
     {
-        (string title, _, _, string[] variables) = GetTemplateConfig(_activeTemplate);
+        (string title, _, _, string[] variables) = GetTemplateConfig(_activeTemplate, _activeTemplateAccountType);
         PopupTemplateTitleLabel.Text = title;
-        TemplateEditor.Text = GetStoredTemplate(_activeTemplate);
+        TemplateEditor.Text = GetStoredTemplate(_activeTemplate, _activeTemplateAccountType);
         BuildVariableChips(variables);
         TemplateEditorOverlay.IsVisible = true;
         KeyboardHelper.FocusWithKeyboard(TemplateEditor);
@@ -312,21 +361,36 @@ public partial class SettingsPage : ContentPage
         TemplateEditor.Focus();
     }
 
-    private (string Title, string Key, string DefaultText, string[] Variables) GetTemplateConfig(TemplateKind kind)
+    private (string Title, string Key, string DefaultText, string[] Variables) GetTemplateConfig(TemplateKind kind, CustomerAccountType accountType)
     {
+        if (accountType == CustomerAccountType.Supplier)
+        {
+            return kind switch
+            {
+                TemplateKind.Invoice => ("قالب رسالة فاتورة المورد", MessageTemplateStore.SupplierInvoiceTemplateKey, MessageTemplateService.DefaultSupplierInvoiceTemplate, MessageTemplateService.SupplierInvoiceVariables),
+                TemplateKind.Customer => ("قالب رسالة تفاصيل المورد", MessageTemplateStore.SupplierCustomerTemplateKey, MessageTemplateService.DefaultSupplierCustomerTemplate, MessageTemplateService.SupplierCustomerVariables),
+                TemplateKind.Statement => ("قالب ملخص كشف حساب المورد", MessageTemplateStore.SupplierStatementTemplateKey, MessageTemplateService.DefaultSupplierStatementTemplate, MessageTemplateService.SupplierStatementVariables),
+                _ => ("قالب رسالة سند سداد المورد", MessageTemplateStore.SupplierReceiptTemplateKey, MessageTemplateService.DefaultSupplierReceiptTemplate, MessageTemplateService.SupplierReceiptVariables)
+            };
+        }
+
         return kind switch
         {
-            TemplateKind.Invoice => ("قالب رسالة الفاتورة", MessageTemplateStore.InvoiceTemplateKey, MessageTemplateService.DefaultInvoiceTemplate, MessageTemplateService.InvoiceVariables),
+            TemplateKind.Invoice => ("قالب رسالة فاتورة العميل", MessageTemplateStore.InvoiceTemplateKey, MessageTemplateService.DefaultInvoiceTemplate, MessageTemplateService.InvoiceVariables),
             TemplateKind.Customer => ("قالب رسالة تفاصيل العميل", MessageTemplateStore.CustomerTemplateKey, MessageTemplateService.DefaultCustomerTemplate, MessageTemplateService.CustomerVariables),
-            _ => ("قالب رسالة سند القبض", MessageTemplateStore.ReceiptTemplateKey, MessageTemplateService.DefaultReceiptTemplate, MessageTemplateService.ReceiptVariables)
+            TemplateKind.Statement => ("قالب ملخص كشف حساب العميل", MessageTemplateStore.StatementTemplateKey, MessageTemplateService.DefaultCustomerStatementTemplate, MessageTemplateService.StatementVariables),
+            _ => ("قالب رسالة سند قبض العميل", MessageTemplateStore.ReceiptTemplateKey, MessageTemplateService.DefaultReceiptTemplate, MessageTemplateService.ReceiptVariables)
         };
     }
 
     private void UpdateTemplateTabsStyle(TemplateKind active)
     {
+        ReceiptTabLabel.Text = AccountTypeLabels.BondDefinite(_activeTemplateAccountType);
+        CustomerTabLabel.Text = AccountTypeLabels.IsSupplier(_activeTemplateAccountType) ? "تفاصيل المورد" : "تفاصيل العميل";
         SetTabStyle(ReceiptTabButton, ReceiptTabIconPath, ReceiptTabLabel, active == TemplateKind.Receipt);
         SetTabStyle(InvoiceTabButton, InvoiceTabIconPath, InvoiceTabLabel, active == TemplateKind.Invoice);
         SetTabStyle(CustomerTabButton, CustomerTabIconPath, CustomerTabLabel, active == TemplateKind.Customer);
+        SetTabStyle(StatementTabButton, StatementTabIconPath, StatementTabLabel, active == TemplateKind.Statement);
     }
 
     private void SetTabStyle(Border border, Microsoft.Maui.Controls.Shapes.Path icon, Label label, bool isActive)
@@ -365,6 +429,7 @@ public partial class SettingsPage : ContentPage
         ReceiptTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Payments");
         InvoiceTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ReceiptLong");
         CustomerTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Person");
+        StatementTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Summarize");
         SaveTemplateIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
         ResetTemplateIconPath.Data = IconGeometryHelper.GetGeometry("Icon_LockReset");
         LogoutIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Logout");
@@ -377,7 +442,7 @@ public partial class SettingsPage : ContentPage
         DeleteAccountIconPath.Data = IconGeometryHelper.GetGeometry("Icon_DeleteForever");
         DeleteChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
 
-        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Group");
+        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Ledger");
         TransactionsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SwapHoriz");
         SettingsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Settings");
     }
@@ -451,12 +516,18 @@ public partial class SettingsPage : ContentPage
 
         _isCloudSyncing = true;
         string previousDate = LastBackupLabel.Text;
+        string previousSubtitle = CloudSyncSubtitleLabel.Text;
+        SetActionBusy(CloudSyncRow, true, CloudSyncSpinner, CloudChevronIconPath);
+        CloudSyncSubtitleLabel.Text = "جاري حفظ النسخة على الإنترنت...";
         LastBackupLabel.Text = "جاري حفظ النسخة على الإنترنت...";
 
         try
         {
-            // نستدعي خدمة المزامنة السحابية لضغط القاعدة ورفعها إلى Drive.
-            BackupUploadResult result = await _cloudSyncService.UploadCloudBackupAsync(FileSystem.CacheDirectory);
+            // نمنح أندرويد مهلة قصيرة لرسم حالة الانتظار فورًا قبل بدء ضغط القاعدة والرفع.
+            await Task.Delay(LoadingRenderDelayMs);
+
+            // نستدعي خدمة المزامنة السحابية لضغط القاعدة ورفعها إلى Drive في الخلفية دون تجميد الواجهة.
+            BackupUploadResult result = await Task.Run(() => _cloudSyncService.UploadCloudBackupAsync(FileSystem.CacheDirectory));
 
             if (!result.Success)
             {
@@ -481,6 +552,8 @@ public partial class SettingsPage : ContentPage
         }
         finally
         {
+            CloudSyncSubtitleLabel.Text = previousSubtitle;
+            SetActionBusy(CloudSyncRow, false, CloudSyncSpinner, CloudChevronIconPath);
             _isCloudSyncing = false;
         }
     }
@@ -498,10 +571,14 @@ public partial class SettingsPage : ContentPage
 
         _isLocalBackingUp = true;
         string previousDate = LastBackupLabel.Text;
+        string previousSubtitle = LocalBackupSubtitleLabel.Text;
+        SetActionBusy(LocalBackupRow, true, LocalBackupSpinner, BackupChevronIconPath);
+        LocalBackupSubtitleLabel.Text = "جاري إنشاء نسخة احتياطية...";
         LastBackupLabel.Text = "جاري إنشاء نسخة احتياطية...";
 
         try
         {
+            await Task.Delay(LoadingRenderDelayMs);
             string? backupPath = await TryCreateVerifiedLocalBackupAsync(previousDate);
             if (string.IsNullOrEmpty(backupPath))
             {
@@ -512,6 +589,8 @@ public partial class SettingsPage : ContentPage
         }
         finally
         {
+            LocalBackupSubtitleLabel.Text = previousSubtitle;
+            SetActionBusy(LocalBackupRow, false, LocalBackupSpinner, BackupChevronIconPath);
             _isLocalBackingUp = false;
         }
     }
@@ -523,10 +602,12 @@ public partial class SettingsPage : ContentPage
     {
         try
         {
+            string backupsDir = System.IO.Path.Combine(FileSystem.AppDataDirectory, "Backups");
             string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-            string backupPath = System.IO.Path.Combine(FileSystem.AppDataDirectory, "Backups", $"debt_aman_backup_{timestamp}.db");
+            string backupPath = System.IO.Path.Combine(backupsDir, $"debt_aman_backup_{timestamp}.db");
 
             await _storeService.CreateLocalBackupAsync(backupPath);
+            DeleteOldLocalBackups(backupsDir, backupPath);
 
             string displayDate = DateTime.Now.ToString("yyyy-MM-dd  HH:mm", CultureInfo.InvariantCulture);
             BackupSyncPreferences.MarkLocalBackupSucceeded(displayDate);
@@ -541,6 +622,34 @@ public partial class SettingsPage : ContentPage
                 () => DisplayAlertAsync("فشل النسخ الاحتياطي", "تعذّر إنشاء النسخة الاحتياطية. تأكد من توفر مساحة كافية في الجوال وحاول مرة أخرى.", "حسناً"),
                 nameof(TryCreateVerifiedLocalBackupAsync));
             return null;
+        }
+    }
+
+    /// <summary>
+    /// يحذف النسخ الاحتياطية اليدوية القديمة داخل مجلد Backups ويُبقي على النسخة الجديدة فقط منعًا لتراكم المساحة.
+    /// </summary>
+    private static void DeleteOldLocalBackups(string backupsDir, string keepFilePath)
+    {
+        if (!Directory.Exists(backupsDir))
+        {
+            return;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(backupsDir, "*.db"))
+        {
+            if (string.Equals(file, keepFilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException ex)
+            {
+                Debug.WriteLine($"تعذّر حذف نسخة احتياطية قديمة {file}: {ex.Message}");
+            }
         }
     }
 
@@ -572,11 +681,13 @@ public partial class SettingsPage : ContentPage
 
     private void OnCustomerTemplateTabTapped(object? sender, TappedEventArgs e) => SelectTemplateTab(TemplateKind.Customer);
 
+    private void OnStatementTemplateTabTapped(object? sender, TappedEventArgs e) => SelectTemplateTab(TemplateKind.Statement);
+
     private async void OnSaveTemplateTapped(object? sender, TappedEventArgs e)
     {
         await SafeUiHelper.RunSafeAsync(async () =>
         {
-            (_, string key, _, _) = GetTemplateConfig(_activeTemplate);
+            (_, string key, _, _) = GetTemplateConfig(_activeTemplate, _activeTemplateAccountType);
             string text = (TemplateEditor.Text ?? string.Empty).Trim();
 
             if (string.IsNullOrEmpty(text))
@@ -597,7 +708,7 @@ public partial class SettingsPage : ContentPage
     {
         await SafeUiHelper.RunSafeAsync(async () =>
         {
-            (_, string key, string defaultText, _) = GetTemplateConfig(_activeTemplate);
+            (_, string key, string defaultText, _) = GetTemplateConfig(_activeTemplate, _activeTemplateAccountType);
             Preferences.Default.Remove(key);
             TemplateEditor.Text = defaultText;
             TemplatePreviewLabel.Text = defaultText;
@@ -610,14 +721,29 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async void OnLogoutTapped(object? sender, TappedEventArgs e)
     {
-        await SafeUiHelper.RunSafeAsync(async () =>
+        if (_isLoggingOut)
         {
-            bool confirmed = await DisplayAlertAsync("تسجيل الخروج", "هل تريد قفل التطبيق وتسجيل الخروج؟", "نعم", "إلغاء");
-            if (confirmed)
+            return;
+        }
+
+        _isLoggingOut = true;
+        SetActionBusy(LogoutRow, true);
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
             {
-                await SafeUiHelper.GoToRouteSafeAsync("//LoginPage");
-            }
-        }, nameof(OnLogoutTapped));
+                bool confirmed = await DisplayAlertAsync("تسجيل الخروج", "هل تريد قفل التطبيق وتسجيل الخروج؟", "نعم", "إلغاء");
+                if (confirmed)
+                {
+                    await SafeUiHelper.GoToRouteSafeAsync("//LoginPage");
+                }
+            }, nameof(OnLogoutTapped));
+        }
+        finally
+        {
+            SetActionBusy(LogoutRow, false);
+            _isLoggingOut = false;
+        }
     }
 
     /// <summary>
@@ -625,6 +751,13 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async void OnContactDeveloperTapped(object? sender, TappedEventArgs e)
     {
+        if (_isOpeningSupport)
+        {
+            return;
+        }
+
+        _isOpeningSupport = true;
+        SetActionBusy(ContactDeveloperRow, true);
         try
         {
             // نرفق اسم المتجر ورقمه في الرسالة تلقائيًا حتى يعرف الدعم الفني صاحب الطلب فورًا.
@@ -641,6 +774,11 @@ public partial class SettingsPage : ContentPage
         {
             await DisplayAlertAsync("تواصل مع الدعم الفني", "تعذّر فتح تطبيق واتساب. يمكنك التواصل مباشرة على الرقم: 736664065", "حسناً");
         }
+        finally
+        {
+            SetActionBusy(ContactDeveloperRow, false);
+            _isOpeningSupport = false;
+        }
     }
 
     /// <summary>
@@ -655,6 +793,7 @@ public partial class SettingsPage : ContentPage
 
         // نقفل الحارس قبل عرض نافذة التأكيد لمنع فتح نافذتي حذف متداخلتين بالضغط السريع.
         _isCloudSyncing = true;
+        SetActionBusy(DeleteAccountRow, true, DeleteAccountSpinner, DeleteChevronIconPath);
         string previousDate = LastBackupLabel.Text;
 
         try
@@ -671,9 +810,10 @@ public partial class SettingsPage : ContentPage
             }
 
             LastBackupLabel.Text = "جاري رفع النسخة وحذف الحساب...";
+            await Task.Delay(LoadingRenderDelayMs);
 
             // يرفع القاعدة أولاً إلى Drive، ولا يحذف أي بيانات محلية إذا تعذّر الاتصال أو الرفع.
-            await _cloudSyncService.DeleteAccountAfterCloudBackupAsync(FileSystem.CacheDirectory);
+            await Task.Run(() => _cloudSyncService.DeleteAccountAfterCloudBackupAsync(FileSystem.CacheDirectory));
 
             // نمسح تاريخ آخر مزامنة محلي ونعيد التاجر إلى شاشة تسجيل حساب جديد.
             BackupSyncPreferences.Clear();
@@ -695,6 +835,7 @@ public partial class SettingsPage : ContentPage
         }
         finally
         {
+            SetActionBusy(DeleteAccountRow, false, DeleteAccountSpinner, DeleteChevronIconPath);
             _isCloudSyncing = false;
         }
     }
@@ -715,7 +856,7 @@ public partial class SettingsPage : ContentPage
         _allDebtsExportCts = new CancellationTokenSource();
         CancellationToken cancellationToken = _allDebtsExportCts.Token;
 
-        SetAllDebtsLoadingVisible(true, "يرجى الانتظار قليلاً، جاري جلب أرصدة العملاء...");
+        SetAllDebtsLoadingVisible(true, "يرجى الانتظار قليلاً، جاري جلب أرصدة الحسابات...");
 
         try
         {
@@ -726,20 +867,21 @@ public partial class SettingsPage : ContentPage
             AllDebtsReportData reportData = await BuildAllDebtsReportDataAsync();
             cancellationToken.ThrowIfCancellationRequested();
 
-            int totalCustomers = reportData.Debtors.Count + reportData.Creditors.Count;
-            if (totalCustomers == 0)
+            int totalAccounts = reportData.Debtors.Count + reportData.Creditors.Count
+                + reportData.SupplierCreditors.Count + reportData.SupplierDebtors.Count;
+            if (totalAccounts == 0)
             {
                 SetAllDebtsLoadingVisible(false);
-                await DisplayAlertAsync("تنبيه", "لا يوجد عملاء عليهم ديون أو لهم أرصدة حاليًا.", "حسناً");
+                await DisplayAlertAsync("تنبيه", "لا يوجد عملاء أو موردون عليهم ديون أو لهم أرصدة حاليًا.", "حسناً");
                 return;
             }
 
-            UpdateAllDebtsLoadingStatus($"تم جلب {totalCustomers} عميل، جاري تقسيم وتجهيز الملفات...");
+            UpdateAllDebtsLoadingStatus($"تم جلب {totalAccounts} حساب، جاري تقسيم وتجهيز الملفات...");
             List<AllDebtsReportPart> parts = await BuildAllDebtsReportPartsAsync(reportData);
             cancellationToken.ThrowIfCancellationRequested();
 
             await GenerateAllDebtsPdfFilesAsync(parts, cancellationToken);
-            RenderGeneratedAllDebtsFilesList(totalCustomers);
+            RenderGeneratedAllDebtsFilesList(totalAccounts);
         }
         catch (OperationCanceledException)
         {
@@ -787,10 +929,12 @@ public partial class SettingsPage : ContentPage
         }
 
         _isDownloadingAllReports = true;
-        DownloadAllReportsButton.Opacity = BusyOpacity;
+        SetActionBusy(DownloadAllReportsButton, true, DownloadAllReportsSpinner, DownloadAllReportsIconPath);
+        DownloadAllReportsLabel.Text = "جاري حفظ الملفات...";
 
         try
         {
+            await Task.Delay(LoadingRenderDelayMs);
             var filesToSave = _generatedAllDebtsFiles
                 .Select(f => (f.CacheFilePath, f.SuggestedFileName))
                 .ToList();
@@ -808,7 +952,8 @@ public partial class SettingsPage : ContentPage
         }
         finally
         {
-            DownloadAllReportsButton.Opacity = 1;
+            DownloadAllReportsLabel.Text = "تنزيل جميع الملفات (اختيار المجلد)";
+            SetActionBusy(DownloadAllReportsButton, false, DownloadAllReportsSpinner, DownloadAllReportsIconPath);
             _isDownloadingAllReports = false;
         }
     }
@@ -843,6 +988,7 @@ public partial class SettingsPage : ContentPage
 
             _generatedAllDebtsFiles.Add(new GeneratedReportFile(
                 part.IsCreditSection,
+                part.IsSupplierSection,
                 part.DisplayTitle,
                 part.Subtitle,
                 part.SuggestedFileName,
@@ -850,27 +996,75 @@ public partial class SettingsPage : ContentPage
         }
     }
 
-    private void RenderGeneratedAllDebtsFilesList(int totalCustomers)
+    private void RenderGeneratedAllDebtsFilesList(int totalAccounts)
     {
         AllDebtsFilesList.Children.Clear();
         int count = _generatedAllDebtsFiles.Count;
-        AllDebtsFilesSummaryLabel.Text = $"ملفات كشف الأرصدة ({count} ملف • {totalCustomers} عميل) — اضغط على الملف للعرض";
+        AllDebtsFilesSummaryLabel.Text = $"ملفات تقرير أرصدة الحسابات ({count} ملف • {totalAccounts} حساب) — اضغط على الملف للعرض";
 
-        for (int i = 0; i < count; i++)
+        var customerFiles = _generatedAllDebtsFiles.Where(f => !f.IsSupplierSection).ToList();
+        var supplierFiles = _generatedAllDebtsFiles.Where(f => f.IsSupplierSection).ToList();
+
+        if (customerFiles.Count > 0)
         {
-            if (i > 0)
+            AllDebtsFilesList.Children.Add(CreateReportSectionHeader("قسم العملاء", isSupplier: false));
+            for (int i = 0; i < customerFiles.Count; i++)
             {
                 AllDebtsFilesList.Children.Add(new BoxView
                 {
                     HeightRequest = 1,
                     Color = GetColorResource("LightOutlineVariant")
                 });
+                AllDebtsFilesList.Children.Add(CreateGeneratedFileRow(customerFiles[i]));
+            }
+        }
+
+        if (supplierFiles.Count > 0)
+        {
+            if (customerFiles.Count > 0)
+            {
+                AllDebtsFilesList.Children.Add(new BoxView
+                {
+                    HeightRequest = 2,
+                    Color = GetColorResource("BrandNavy"),
+                    Opacity = 0.25
+                });
             }
 
-            AllDebtsFilesList.Children.Add(CreateGeneratedFileRow(_generatedAllDebtsFiles[i]));
+            AllDebtsFilesList.Children.Add(CreateReportSectionHeader("قسم الموردين", isSupplier: true));
+            for (int i = 0; i < supplierFiles.Count; i++)
+            {
+                AllDebtsFilesList.Children.Add(new BoxView
+                {
+                    HeightRequest = 1,
+                    Color = GetColorResource("LightOutlineVariant")
+                });
+                AllDebtsFilesList.Children.Add(CreateGeneratedFileRow(supplierFiles[i]));
+            }
         }
 
         AllDebtsFilesContainer.IsVisible = count > 0;
+    }
+
+    private View CreateReportSectionHeader(string title, bool isSupplier)
+    {
+        return new Grid
+        {
+            BackgroundColor = isSupplier
+                ? GetColorResource("CreditBlueContainer")
+                : GetColorResource("LightSurfaceContainer"),
+            Padding = new Thickness(12, 6),
+            Children =
+            {
+                new Label
+                {
+                    Text = title,
+                    FontFamily = "CairoBold",
+                    FontSize = 12,
+                    TextColor = isSupplier ? GetColorResource("CreditBlue") : GetColorResource("BrandNavy")
+                }
+            }
+        };
     }
 
     /// <summary>
@@ -1060,7 +1254,7 @@ public partial class SettingsPage : ContentPage
     {
         try
         {
-            string[] patterns = ["تقرير_الديون_الشامل_*.pdf", "كشف_الأرصدة_الجزء_*.pdf", "*_عليهم_ديون_*.pdf", "*_لهم_فلوس_*.pdf"];
+            string[] patterns = ["تقرير_الديون_الشامل_*.pdf", "كشف_الأرصدة_الجزء_*.pdf", "*_عليهم_ديون_*.pdf", "*_لهم_فلوس_*.pdf", "*عملاء_*.pdf", "*موردين_*.pdf", "*أرصدة_العملاء_*.pdf", "*أرصدة_الموردين_*.pdf"];
             foreach (string pattern in patterns)
             {
                 foreach (string path in Directory.GetFiles(FileSystem.CacheDirectory, pattern))
@@ -1093,8 +1287,10 @@ public partial class SettingsPage : ContentPage
     private async Task<AllDebtsReportData> BuildAllDebtsReportDataAsync()
     {
         Store? store = await Task.Run(() => _storeService.GetStoreAsync());
-        List<Customer> debtors = await Task.Run(() => _customerService.GetAllDebtorsForReportAsync());
-        List<Customer> creditors = await Task.Run(() => _customerService.GetAllCreditorsForReportAsync());
+        List<Customer> debtors = await Task.Run(() => _customerService.GetAllDebtorsForReportAsync(CustomerAccountType.Customer));
+        List<Customer> creditors = await Task.Run(() => _customerService.GetAllCreditorsForReportAsync(CustomerAccountType.Customer));
+        List<Customer> supplierCreditors = await Task.Run(() => _customerService.GetAllDebtorsForReportAsync(CustomerAccountType.Supplier));
+        List<Customer> supplierDebtors = await Task.Run(() => _customerService.GetAllCreditorsForReportAsync(CustomerAccountType.Supplier));
         byte[]? logoBytes = await TryLoadPackageAssetBytesAsync("app_logo_pdf.png");
 
         return new AllDebtsReportData
@@ -1106,12 +1302,17 @@ public partial class SettingsPage : ContentPage
             TotalDebt = debtors.Sum(c => c.Balance),
             Creditors = creditors,
             TotalCredit = creditors.Sum(c => Math.Abs(c.Balance)),
+            SupplierCreditors = supplierCreditors,
+            TotalSupplierCredit = supplierCreditors.Sum(c => c.Balance),
+            SupplierDebtors = supplierDebtors,
+            TotalSupplierDebt = supplierDebtors.Sum(c => Math.Abs(c.Balance)),
             LogoBytes = logoBytes
         };
     }
 
     private void SetAllDebtsLoadingVisible(bool isVisible, string? statusMessage = null)
     {
+        AllDebtsReportRow.IsEnabled = !isVisible;
         AllDebtsReportRow.Opacity = isVisible ? BusyOpacity : 1;
         AllDebtsLoadingIndicator.IsRunning = isVisible;
         AllDebtsLoadingOverlay.IsVisible = isVisible;
@@ -1230,6 +1431,13 @@ public partial class SettingsPage : ContentPage
     /// </summary>
     private async void OnPrivacyPolicyTapped(object? sender, TappedEventArgs e)
     {
+        if (_isOpeningPrivacy)
+        {
+            return;
+        }
+
+        _isOpeningPrivacy = true;
+        SetActionBusy(PrivacyPolicyRow, true);
         try
         {
             await Launcher.Default.OpenAsync("https://debtaman.com/privacy.html");
@@ -1237,6 +1445,35 @@ public partial class SettingsPage : ContentPage
         catch (Exception)
         {
             await DisplayAlertAsync("سياسة الخصوصية", "يمكنك الاطلاع على سياسة الخصوصية عبر الموقع: https://debtaman.com/privacy.html", "حسناً");
+        }
+        finally
+        {
+            SetActionBusy(PrivacyPolicyRow, false);
+            _isOpeningPrivacy = false;
+        }
+    }
+
+    /// <summary>
+    /// يعطّل الزر ويخفّض شفافيته ويظهر مؤشر التحميل فورياً لمنع الضغط المتكرر وإبلاغ المستخدم ببدء العملية.
+    /// </summary>
+    private static void SetActionBusy(
+        VisualElement container,
+        bool isBusy,
+        ActivityIndicator? spinner = null,
+        VisualElement? trailingIcon = null)
+    {
+        container.IsEnabled = !isBusy;
+        container.Opacity = isBusy ? BusyOpacity : 1;
+
+        if (spinner is not null)
+        {
+            spinner.IsVisible = isBusy;
+            spinner.IsRunning = isBusy;
+        }
+
+        if (trailingIcon is not null)
+        {
+            trailingIcon.IsVisible = !isBusy;
         }
     }
 

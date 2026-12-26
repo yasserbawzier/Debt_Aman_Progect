@@ -1,5 +1,6 @@
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 
 namespace Debt_Aman_Project.Controls;
 
@@ -9,11 +10,8 @@ namespace Debt_Aman_Project.Controls;
 /// </summary>
 public partial class CustomerDetailsControl : ContentView
 {
-    // نصوص الحالات والعملة المعتمدة (الريال اليمني).
+    // نصوص العملة والبدائل المعتمدة (الريال اليمني).
     private const string CurrencySuffix = "ر.ي";
-    private const string OwesMoneyLabel = "عليه فلوس";
-    private const string HasCreditLabel = "له فلوس";
-    private const string SettledLabel = "مسدّد بالكامل";
     private const string NoPhoneText = "بدون رقم هاتف";
 
     // ألوان الجانب الأيمن الغامق لبطاقة الرصيد حسب الحالة.
@@ -64,6 +62,16 @@ public partial class CustomerDetailsControl : ContentView
         // نحفظ العميل الحالي لإرساله مع الأحداث عند الضغط على الأزرار.
         _currentCustomer = customer;
 
+        // نضبط المسميات تلقائيًا حسب نوع الحساب (عميل / مورد).
+        bool isSupplier = customer.AccountType == CustomerAccountType.Supplier;
+        DetailsTitleLabel.Text = isSupplier ? "تفاصيل المورد" : "تفاصيل العميل";
+        DetailsSubtitleLabel.Text = isSupplier ? "بيانات المورد والرصيد الحالي" : "بيانات العميل والرصيد الحالي";
+        DetailsSectionLabel.Text = isSupplier ? "بيانات المورد" : "بيانات العميل";
+        NameFieldLabel.Text = isSupplier ? "اسم المورد" : "اسم العميل";
+        PhoneFieldLabel.Text = isSupplier ? "رقم المورد" : "رقم العميل";
+        EditButtonLabel.Text = isSupplier ? "تعديل المورد" : "تعديل العميل";
+        DeleteButtonLabel.Text = isSupplier ? "حذف المورد" : "حذف العميل";
+
         // نعرض الاسم والهاتف والحد الائتماني بالريال اليمني.
         NameLabel.Text = customer.Name;
         PhoneLabel.Text = string.IsNullOrWhiteSpace(customer.Phone) ? NoPhoneText : customer.Phone;
@@ -72,10 +80,10 @@ public partial class CustomerDetailsControl : ContentView
         // نعرض سطر آخر سداد (التاريخ يمينًا والمدة يسارًا) مع تمييزه بالأحمر عند التأخر.
         ApplyLastPaymentStyle(lastPaymentDateText, lastPaymentElapsedText, isOverdue);
 
-        // نعرض الرصيد بالقيمة المطلقة ونضبط لون بطاقة الرصيد.
+        // نعرض الرصيد بالقيمة المطلقة ونضبط لون بطاقة الرصيد حسب نوع الحساب.
         decimal displayAmount = Math.Abs(customer.Balance);
         BalanceLabel.Text = $"{displayAmount:N0} {CurrencySuffix}";
-        ApplyBalanceBannerStyle(customer.Balance);
+        ApplyBalanceBannerStyle(customer.Balance, customer.AccountType);
     }
 
     /// <summary>
@@ -101,26 +109,25 @@ public partial class CustomerDetailsControl : ContentView
     }
 
     /// <summary>
-    /// يضبط لون بطاقة الرصيد (أحمر: عليه فلوس، أزرق: له فلوس، أخضر: مسدّد بالكامل).
+    /// يضبط لون ونص بطاقة الرصيد حسب نوع الحساب (عميل / مورد).
     /// </summary>
-    private void ApplyBalanceBannerStyle(decimal balance)
+    private void ApplyBalanceBannerStyle(decimal balance, CustomerAccountType accountType)
     {
-        // رصيد موجب يعني عليه فلوس (كرت أحمر).
+        string statusText = AccountTypeLabels.BalanceStatusLabel(balance, accountType);
+
         if (balance > 0m)
         {
-            SetBannerVisuals("ErrorRed", RedAccentColor, "Icon_CallMade", OwesMoneyLabel);
+            SetBannerVisuals("ErrorRed", RedAccentColor, "Icon_CallMade", statusText);
             return;
         }
 
-        // رصيد سالب يعني له فلوس (كرت أزرق).
         if (balance < 0m)
         {
-            SetBannerVisuals("CreditBlue", BlueAccentColor, "Icon_CallReceived", HasCreditLabel);
+            SetBannerVisuals("CreditBlue", BlueAccentColor, "Icon_CallReceived", statusText);
             return;
         }
 
-        // رصيد صفر يعني لا له ولا عليه (كرت أخضر).
-        SetBannerVisuals("SuccessGreen", GreenAccentColor, "Icon_CheckCircle", SettledLabel);
+        SetBannerVisuals("SuccessGreen", GreenAccentColor, "Icon_CheckCircle", statusText);
     }
 
     /// <summary>

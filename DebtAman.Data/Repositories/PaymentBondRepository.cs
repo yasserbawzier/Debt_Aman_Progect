@@ -1,3 +1,4 @@
+using System.Globalization;
 using DebtAman.Data.Database;
 using DebtAman.Data.Models;
 using Microsoft.Data.Sqlite;
@@ -120,6 +121,19 @@ public class PaymentBondRepository
         UPDATE "PaymentAllocations"
         SET "IsDeleted" = 1
         WHERE "PaymentBondId" = @bondId AND "IsDeleted" = 0;
+        """;
+
+    // استعلامات تعديل سند القبض مع التحقق من تغيّر المبلغ أو التاريخ لإعادة توزيع FIFO.
+    private const string SelectBondHeaderForUpdateSql = """
+        SELECT "CustomerId", "Amount", "IssueDate"
+        FROM "PaymentBonds"
+        WHERE "id" = @bondId AND "IsDeleted" = 0;
+        """;
+
+    private const string UpdateBondSql = """
+        UPDATE "PaymentBonds"
+        SET "Amount" = @amount, "Notes" = @notes, "IssueDate" = @issueDate
+        WHERE "id" = @bondId AND "IsDeleted" = 0;
         """;
 
     /// <summary>
@@ -319,6 +333,74 @@ public class PaymentBondRepository
         command.Parameters.AddWithValue("@invoiceId", invoiceId);
 
         return await ReadAllocationsAsync(command);
+    }
+
+    /// <summary>
+    /// يعدّل سند القبض داخل معاملة فورية واحدة، ويعيد توزيع FIFO للعميل فقط إذا تغيّر المبلغ أو التاريخ.
+    /// </summary>
+    public async Task<bool> UpdateAsync(PaymentBond bond)
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+
+        (string CustomerId, long OldAmount, string OldIssueDate)? header =
+            await GetBondHeaderForUpdateAsync(transaction, bond.Id);
+        if (header is null)
+        {
+            return false;
+        }
+
+        string customerId = header.Value.CustomerId;
+        long oldAmount = header.Value.OldAmount;
+        string oldIssueDate = header.Value.OldIssueDate;
+        long newAmount = Convert.ToInt64(bond.Amount);
+        string effectiveIssueDate = string.IsNullOrWhiteSpace(bond.IssueDate) ? oldIssueDate : bond.IssueDate;
+
+        await using (var updateCmd = connection.CreateCommand())
+        {
+            updateCmd.Transaction = transaction;
+            updateCmd.CommandText = UpdateBondSql;
+            updateCmd.Parameters.AddWithValue("@amount", newAmount);
+            updateCmd.Parameters.AddWithValue("@notes", (object?)bond.Notes ?? DBNull.Value);
+            updateCmd.Parameters.AddWithValue("@issueDate", effectiveIssueDate);
+            updateCmd.Parameters.AddWithValue("@bondId", bond.Id);
+            await updateCmd.ExecuteNonQueryAsync();
+        }
+
+        bool needsReallocation = newAmount != oldAmount ||
+            !string.Equals(effectiveIssueDate, oldIssueDate, StringComparison.Ordinal);
+        if (needsReallocation)
+        {
+            await PaymentAllocationReallocator.ResetAndReallocateCustomerAsync(transaction, customerId);
+        }
+
+        bond.AllocatedAmount = await GetBondAllocatedSumInTransactionAsync(transaction, bond.Id);
+
+        await TouchCustomerUpdatedAtAsync(
+            transaction,
+            customerId,
+            DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+
+        await transaction.CommitAsync();
+        return true;
+    }
+
+    private static async Task<(string CustomerId, long OldAmount, string OldIssueDate)?> GetBondHeaderForUpdateAsync(
+        SqliteTransaction transaction,
+        string bondId)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = SelectBondHeaderForUpdateSql;
+        command.Parameters.AddWithValue("@bondId", bondId);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return (reader.GetString(0), reader.GetInt64(1), reader.GetString(2));
     }
 
     /// <summary>

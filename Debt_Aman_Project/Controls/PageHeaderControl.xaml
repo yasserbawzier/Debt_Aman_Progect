@@ -12,29 +12,76 @@
             <Shadow Brush="#C3C6CE" Offset="0,1" Radius="0" Opacity="0.8" />
         </Border.Shadow>
 
-        <HorizontalStackLayout Spacing="12" VerticalOptions="Center">
-            <!-- مربع شعار التطبيق -->
-            <Border WidthRequest="38"
-                    HeightRequest="38"
-                    StrokeShape="RoundRectangle 10"
-                    Stroke="{StaticResource LightOutlineVariant}"
-                    StrokeThickness="1"
-                    BackgroundColor="{StaticResource BrandNavy}">
-                <Image Source="app_logo.png"
-                       Aspect="AspectFill" />
-            </Border>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+            <HorizontalStackLayout Grid.Column="0" Spacing="12" VerticalOptions="Center">
+                <!-- مربع شعار التطبيق -->
+                <Border WidthRequest="38"
+                        HeightRequest="38"
+                        StrokeShape="RoundRectangle 10"
+                        Stroke="{StaticResource LightOutlineVariant}"
+                        StrokeThickness="1"
+                        BackgroundColor="{StaticResource BrandNavy}">
+                    <Image Source="app_logo.png"
+                           Aspect="AspectFill" />
+                </Border>
 
-            <!-- عنوان الصفحة والنص الفرعي (مثل عدد العملاء المسجلين) -->
-            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
-                <Label x:Name="TitleLabel"
-                       FontFamily="CairoBold"
-                       FontSize="20"
-                       TextColor="{StaticResource LightPrimary}" />
-                <Label x:Name="SubtitleLabel"
-                       FontFamily="CairoSemiBold"
-                       FontSize="12"
-                       TextColor="{StaticResource LightOnSurfaceVariant}" />
-            </VerticalStackLayout>
-        </HorizontalStackLayout>
+                <!-- عنوان الصفحة والنص الفرعي (مثل عدد العملاء المسجلين) -->
+                <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                    <Label x:Name="TitleLabel"
+                           FontFamily="CairoBold"
+                           FontSize="20"
+                           MaxLines="1"
+                           LineBreakMode="TailTruncation"
+                           TextColor="{StaticResource LightPrimary}" />
+                    <Label x:Name="SubtitleLabel"
+                           FontFamily="CairoSemiBold"
+                           FontSize="12"
+                           MaxLines="1"
+                           LineBreakMode="TailTruncation"
+                           TextColor="{StaticResource LightOnSurfaceVariant}" />
+                </VerticalStackLayout>
+            </HorizontalStackLayout>
+
+            <!-- أزرار الوصول السريع للدعم الفني (واتساب) وقناة الشروحات (يوتيوب) -->
+            <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                <!-- زر يوتيوب الدائري -->
+                <Border WidthRequest="38"
+                        HeightRequest="38"
+                        StrokeShape="RoundRectangle 19"
+                        StrokeThickness="0"
+                        BackgroundColor="#E52D27"
+                        SemanticProperties.Description="قناة أمان الديون على يوتيوب">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnYouTubeTapped" />
+                    </Border.GestureRecognizers>
+                    <Path x:Name="YouTubeIconPath"
+                          WidthRequest="20"
+                          HeightRequest="20"
+                          Fill="{StaticResource White}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Center" />
+                </Border>
+
+                <!-- زر واتساب الدائري -->
+                <Border WidthRequest="38"
+                        HeightRequest="38"
+                        StrokeShape="RoundRectangle 19"
+                        StrokeThickness="0"
+                        BackgroundColor="#25D366"
+                        SemanticProperties.Description="التواصل مع الدعم الفني عبر واتساب">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnWhatsAppTapped" />
+                    </Border.GestureRecognizers>
+                    <Path x:Name="WhatsAppIconPath"
+                          WidthRequest="20"
+                          HeightRequest="20"
+                          Fill="{StaticResource White}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Center" />
+                </Border>
+            </HorizontalStackLayout>
+        </Grid>
     </Border>
 </ContentView>

@@ -36,6 +36,7 @@ public class InvoiceService
     {
         // نتحقق من صحة العميل والمبلغ قبل الحفظ.
         ValidateCommonInvoiceFields(invoice);
+        invoice.Total = Math.Round(invoice.Total, 0, MidpointRounding.AwayFromZero);
         if (invoice.Total <= 0m)
         {
             throw new ArgumentException("يرجى إدخال مبلغ صحيح أكبر من صفر.", nameof(invoice));
@@ -89,7 +90,8 @@ public class InvoiceService
         }
 
         decimal exceededBy = projectedBalance - customer.CreditLimit;
-        return $"ستتجاوز هذه الفاتورة سقف الدين المسموح للعميل «{customer.Name}».\n\n" +
+        string accountRole = AccountTypeLabels.ForRole(customer.AccountType);
+        return $"ستتجاوز هذه الفاتورة سقف الدين المسموح {accountRole} «{customer.Name}».\n\n" +
                $"• سقف الدين: {customer.CreditLimit:N0} ر.ي\n" +
                $"• الرصيد بعد الفاتورة: {projectedBalance:N0} ر.ي\n" +
                $"• مقدار التجاوز: {exceededBy:N0} ر.ي\n\n" +
@@ -106,13 +108,7 @@ public class InvoiceService
             return null;
         }
 
-        decimal total = 0m;
-        foreach (InvoiceItem item in items)
-        {
-            total += item.Quantity * item.UnitPrice;
-        }
-
-        decimal roundedTotal = Math.Round(total, 0, MidpointRounding.AwayFromZero);
+        decimal roundedTotal = InvoiceItemCalculator.CalculateInvoiceTotal(items);
         return BuildCreditLimitWarningMessage(customer, roundedTotal);
     }
 
@@ -183,6 +179,75 @@ public class InvoiceService
     }
 
     /// <summary>
+    /// يتحقق من بيانات الفاتورة السريعة المعدّلة ويحدّثها في قاعدة البيانات مع إعادة توزيع FIFO عند تغيّر المبلغ أو التاريخ.
+    /// </summary>
+    public async Task<Invoice> UpdateQuickAsync(Invoice invoice)
+    {
+        if (invoice is null)
+        {
+            throw new ArgumentNullException(nameof(invoice), "بيانات الفاتورة مطلوبة.");
+        }
+
+        if (string.IsNullOrWhiteSpace(invoice.Id))
+        {
+            throw new ArgumentException("معرّف الفاتورة مطلوب لإتمام التعديل.", nameof(invoice));
+        }
+
+        invoice.Id = invoice.Id.Trim();
+        invoice.Total = Math.Round(invoice.Total, 0, MidpointRounding.AwayFromZero);
+        if (invoice.Total <= 0m)
+        {
+            throw new ArgumentException("يرجى إدخال مبلغ صحيح أكبر من صفر.", nameof(invoice));
+        }
+
+        invoice.Notes = string.IsNullOrWhiteSpace(invoice.Notes) ? null : invoice.Notes.Trim();
+        invoice.IsDetailed = false;
+        invoice.Items = null;
+
+        bool updated = await _invoiceRepository.UpdateAsync(invoice);
+        if (!updated)
+        {
+            throw new InvalidOperationException("تعذّر العثور على الفاتورة المطلوب تعديلها.");
+        }
+
+        return invoice;
+    }
+
+    /// <summary>
+    /// يتحقق من بيانات الفاتورة التفصيلية المعدّلة وأصنافها ويعيد حساب الإجمالي ويحدّثها في قاعدة البيانات.
+    /// </summary>
+    public async Task<Invoice> UpdateDetailedAsync(Invoice invoice)
+    {
+        if (invoice is null)
+        {
+            throw new ArgumentNullException(nameof(invoice), "بيانات الفاتورة مطلوبة.");
+        }
+
+        if (string.IsNullOrWhiteSpace(invoice.Id))
+        {
+            throw new ArgumentException("معرّف الفاتورة مطلوب لإتمام التعديل.", nameof(invoice));
+        }
+
+        if (invoice.Items is null || invoice.Items.Count == 0)
+        {
+            throw new ArgumentException("يرجى إضافة صنف واحد على الأقل للفاتورة التفصيلية.", nameof(invoice));
+        }
+
+        invoice.Id = invoice.Id.Trim();
+        invoice.Notes = string.IsNullOrWhiteSpace(invoice.Notes) ? null : invoice.Notes.Trim();
+        invoice.IsDetailed = true;
+        invoice.Total = ValidateAndCalculateItemsTotal(invoice.Id, invoice.Items);
+
+        bool updated = await _invoiceRepository.UpdateAsync(invoice);
+        if (!updated)
+        {
+            throw new InvalidOperationException("تعذّر العثور على الفاتورة المطلوب تعديلها.");
+        }
+
+        return invoice;
+    }
+
+    /// <summary>
     /// يحذف الفاتورة وأصنافها وتوزيعات السداد المرتبطة بها حذفًا ناعمًا.
     /// </summary>
     public async Task<bool> SoftDeleteAsync(string invoiceId)
@@ -193,6 +258,21 @@ public class InvoiceService
         }
 
         return await _invoiceRepository.SoftDeleteAsync(invoiceId.Trim());
+    }
+
+    /// <summary>
+    /// يجلب اقتراحات أسماء المنتجات المطابقة لبداية ما كتبه التاجر مع آخر سعر مسجل لكل منتج.
+    /// </summary>
+    public async Task<List<(string ItemName, decimal LastUnitPrice)>> SearchItemSuggestionsAsync(string prefix, int limit = 6)
+    {
+        string trimmed = (prefix ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return new List<(string, decimal)>();
+        }
+
+        int safeLimit = Math.Clamp(limit, 1, 15);
+        return await _invoiceRepository.SearchItemSuggestionsAsync(trimmed, safeLimit);
     }
 
     /// <summary>
@@ -211,10 +291,7 @@ public class InvoiceService
         foreach (var pair in groupedItems)
         {
             summaries[pair.Key] = string.Join("، ", pair.Value.Select(it =>
-            {
-                decimal lineTotal = Math.Round(it.UnitPrice * it.Quantity, 0, MidpointRounding.AwayFromZero);
-                return $"{it.ItemName} ({it.UnitPrice:N0}*{it.Quantity:0.##}={lineTotal:N0})";
-            }));
+                InvoiceItemCalculator.FormatPdfItemSummary(it.ItemName, it.Quantity, it.UnitPrice)));
         }
 
         return summaries;
@@ -241,8 +318,7 @@ public class InvoiceService
             lines.Add("الأصناف:");
             foreach (InvoiceItem item in items)
             {
-                decimal lineTotal = Math.Round(item.Quantity * item.UnitPrice, 0, MidpointRounding.AwayFromZero);
-                lines.Add($"- {item.ItemName} ({item.Quantity:0.##} × {item.UnitPrice:N0} = {lineTotal:N0} ر.ي)");
+                lines.Add($"- {item.ItemName} ({InvoiceItemCalculator.FormatLineOperation(item.Quantity, item.UnitPrice)})");
             }
         }
 
@@ -281,11 +357,15 @@ public class InvoiceService
         foreach (InvoiceItem item in items)
         {
             ValidateAndPrepareItem(invoiceId, item);
-            total += item.Quantity * item.UnitPrice;
+            total += InvoiceItemCalculator.CalculateLineTotal(item.Quantity, item.UnitPrice);
         }
 
-        // نقرّب الإجمالي لأقرب ريال يمني صحيح مطابق لتخزين INTEGER في SQLite.
-        return Math.Round(total, 0, MidpointRounding.AwayFromZero);
+        if (total <= 0m)
+        {
+            throw new ArgumentException("إجمالي الفاتورة بعد التقريب يجب أن يكون أكبر من صفر.", nameof(items));
+        }
+
+        return total;
     }
 
     /// <summary>
@@ -326,7 +406,7 @@ public class InvoiceService
 
         if (string.IsNullOrWhiteSpace(invoice.CustomerId))
         {
-            throw new ArgumentException("يرجى اختيار العميل قبل حفظ الفاتورة.", nameof(invoice));
+            throw new ArgumentException("يرجى اختيار الحساب قبل حفظ الفاتورة.", nameof(invoice));
         }
     }
 

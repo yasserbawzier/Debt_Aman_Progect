@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -425,13 +426,13 @@ public class CloudSyncService
 
         try
         {
-            // ننشئ نسخة SQLite آمنة ثم نضغطها بصيغة zip ونحوّلها إلى Base64.
+            // ننشئ نسخة SQLite آمنة (منظّفة بـ VACUUM) ثم نضغطها بأعلى ضغط zip ونرسلها مباشرة بـ UTF-8 لتقليل استهلاك الذاكرة.
             await _storeService.CreateLocalBackupAsync(tempDbPath);
             CompressDatabaseFile(tempDbPath, tempZipPath);
-            string fileBase64 = Convert.ToBase64String(await File.ReadAllBytesAsync(tempZipPath));
+            byte[] zipBytes = await File.ReadAllBytesAsync(tempZipPath);
 
             // نرسل النسخة المضغوطة إلى سكربت Google Drive ونقرأ النتيجة ونرفق بصمة البيانات.
-            BackupUploadResult result = await SendBackupPayloadAsync(store, fileBase64);
+            BackupUploadResult result = await SendBackupPayloadAsync(store, zipBytes);
             if (result.Success)
             {
                 result.DataFingerprint = dataFingerprint;
@@ -670,27 +671,31 @@ public class CloudSyncService
     }
 
     /// <summary>
-    /// يرسل ملف النسخة الاحتياطية المضغوط بصيغة Base64 إلى سكربت Google Drive.
+    /// يرسل ملف النسخة الاحتياطية المضغوط بصيغة Base64 مباشرة داخل UTF-8 JSON لتفادي تضخّم الذاكرة على الجوالات الاقتصادية.
     /// </summary>
-    private async Task<BackupUploadResult> SendBackupPayloadAsync(Store store, string fileBase64)
+    private async Task<BackupUploadResult> SendBackupPayloadAsync(Store store, byte[] zipBytes)
     {
         if (string.IsNullOrWhiteSpace(_options.WebAppUrl))
         {
             return CreateFailedBackupResult("رابط المزامنة السحابية غير مهيأ في إعدادات التطبيق.");
         }
 
-        var payload = new Dictionary<string, string>
+        int estimatedCapacity = (zipBytes.Length * 4 / 3) + 512;
+        using var stream = new MemoryStream(estimatedCapacity);
+        using (var writer = new Utf8JsonWriter(stream))
         {
-            ["secret"] = _options.SecretKey,
-            ["action"] = ActionUploadBackup,
-            ["storeId"] = store.Id,
-            ["storeName"] = store.StoreName,
-            ["phone"] = store.StorePhone,
-            ["fileBase64"] = fileBase64,
-            ["extension"] = ZipExtension
-        };
+            writer.WriteStartObject();
+            writer.WriteString("secret", _options.SecretKey ?? string.Empty);
+            writer.WriteString("action", ActionUploadBackup);
+            writer.WriteString("storeId", store.Id ?? string.Empty);
+            writer.WriteString("storeName", store.StoreName ?? string.Empty);
+            writer.WriteString("phone", store.StorePhone ?? string.Empty);
+            writer.WriteBase64String("fileBase64", zipBytes);
+            writer.WriteString("extension", ZipExtension);
+            writer.WriteEndObject();
+        }
 
-        string responseText = await PostJsonAsync(payload, _options.BackupTimeoutSeconds);
+        string responseText = await PostUtf8JsonStreamAsync(stream, _options.BackupTimeoutSeconds);
         ScriptBackupResponse? result = ParseBackupResponse(responseText);
 
         if (result is null || !result.Ok)
@@ -711,32 +716,29 @@ public class CloudSyncService
     /// </summary>
     private async Task<string> PostJsonAsync(Dictionary<string, string> payload, int timeoutSeconds)
     {
-        string json = BuildJsonObject(payload);
-        using var content = new StringContent(json, Encoding.UTF8, "application/json");
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-
-        using HttpResponseMessage response = await _httpClient.PostAsync(_options.WebAppUrl, content, cts.Token);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(cts.Token);
-    }
-
-    /// <summary>
-    /// يبني نص JSON مباشرة بـ Utf8JsonWriter دون الاعتماد على Reflection لضمان عمله 100% في نسخة Release.
-    /// </summary>
-    private static string BuildJsonObject(Dictionary<string, string> fields)
-    {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            foreach (KeyValuePair<string, string> pair in fields)
+            foreach (KeyValuePair<string, string> pair in payload)
             {
                 writer.WriteString(pair.Key, pair.Value ?? string.Empty);
             }
             writer.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(stream.ToArray());
+        return await PostUtf8JsonStreamAsync(stream, timeoutSeconds);
+    }
+
+    private async Task<string> PostUtf8JsonStreamAsync(MemoryStream utf8JsonStream, int timeoutSeconds)
+    {
+        using var content = new ReadOnlyMemoryContent(utf8JsonStream.GetBuffer().AsMemory(0, (int)utf8JsonStream.Length));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+
+        using HttpResponseMessage response = await _httpClient.PostAsync(_options.WebAppUrl, content, cts.Token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(cts.Token);
     }
 
     /// <summary>
@@ -932,7 +934,7 @@ public class CloudSyncService
     private static void CompressDatabaseFile(string sourceDbPath, string destinationZipPath)
     {
         using ZipArchive archive = ZipFile.Open(destinationZipPath, ZipArchiveMode.Create);
-        archive.CreateEntryFromFile(sourceDbPath, BackupDbEntryName, CompressionLevel.Optimal);
+        archive.CreateEntryFromFile(sourceDbPath, BackupDbEntryName, CompressionLevel.SmallestSize);
     }
 
     /// <summary>

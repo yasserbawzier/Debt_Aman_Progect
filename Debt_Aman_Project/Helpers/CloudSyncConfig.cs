@@ -18,7 +18,7 @@ public static class CloudSyncConfig
             WebAppUrl = "https://script.google.com/macros/s/AKfycbwPUA6QDjDynnMJtdZ2m_G5fezP3jydQ6dsBMqtDt-IMfdLIzXm6yynKkeipIYJOGIjHw/exec",
             SecretKey = "DebtAman_Secret_2026_ChangeMe",
             RequestTimeoutSeconds = 15,
-            BackupTimeoutSeconds = 60
+            BackupTimeoutSeconds = 180
         };
     }
 }

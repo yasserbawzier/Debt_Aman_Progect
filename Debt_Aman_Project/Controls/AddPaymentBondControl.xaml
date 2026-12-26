@@ -42,11 +42,13 @@
                     <!-- 1. رأس النافذة المنبثقة: العنوان يمينًا وزر الإغلاق X يسارًا -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
                         <VerticalStackLayout Grid.Column="0" Spacing="1" VerticalOptions="Center">
-                            <Label Text="إضافة سند قبض"
+                            <Label x:Name="TitleLabel"
+                                   Text="إضافة سند قبض"
                                    FontFamily="CairoBold"
                                    FontSize="18"
                                    TextColor="{StaticResource LightPrimary}" />
-                            <Label Text="تسجيل دفعة مالية مستلمة"
+                            <Label x:Name="SubtitleLabel"
+                                   Text="تسجيل دفعة مالية مستلمة"
                                    FontFamily="CairoRegular"
                                    FontSize="12"
                                    TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -98,13 +100,15 @@
                                           VerticalOptions="Center" />
                                 </Border>
 
-                                <Label Text="سند قبض جديد"
+                                <Label x:Name="HeroTitleLabel"
+                                       Text="سند قبض جديد"
                                        FontFamily="CairoBold"
                                        FontSize="17"
                                        TextColor="{StaticResource SuccessGreen}"
                                        HorizontalTextAlignment="Center" />
 
-                                <Label Text="سجّل المبلغ المستلم وأضف بيانات السند"
+                                <Label x:Name="HeroSubtitleLabel"
+                                       Text="سجّل المبلغ المستلم وأضف بيانات السند"
                                        FontFamily="CairoRegular"
                                        FontSize="12"
                                        TextColor="{StaticResource LightOnSurfaceVariant}"
@@ -128,7 +132,8 @@
                                                   Fill="{StaticResource SuccessGreen}"
                                                   Aspect="Uniform"
                                                   VerticalOptions="Center" />
-                                            <Label Text="اسم العميل"
+                                            <Label x:Name="AccountNameFieldLabel"
+                                                   Text="اسم العميل"
                                                    FontFamily="CairoBold"
                                                    FontSize="13"
                                                    TextColor="{StaticResource LightOnSurface}" />
@@ -261,7 +266,8 @@
                                   Fill="{StaticResource White}"
                                   Aspect="Uniform"
                                   VerticalOptions="Center" />
-                            <Label Text="حفظ"
+                            <Label x:Name="SaveButtonLabel"
+                                   Text="حفظ"
                                    FontFamily="CairoBold"
                                    FontSize="15"
                                    TextColor="{StaticResource White}"

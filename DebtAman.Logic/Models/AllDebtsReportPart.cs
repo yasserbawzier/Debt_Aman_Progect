@@ -9,6 +9,7 @@ public class AllDebtsReportPart
     public int PartNumber { get; set; }
     public int TotalParts { get; set; }
     public bool IsCreditSection { get; set; }
+    public bool IsSupplierSection { get; set; }
     public int CustomerCount { get; set; }
     public string DisplayTitle { get; set; } = string.Empty;
     public string Subtitle { get; set; } = string.Empty;

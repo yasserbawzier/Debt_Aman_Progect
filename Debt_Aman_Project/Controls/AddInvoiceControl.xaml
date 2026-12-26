@@ -42,11 +42,13 @@
                     <!-- 1. رأس النافذة المنبثقة: العنوان يمينًا وزر الإغلاق X يسارًا -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12" VerticalOptions="Center">
                         <VerticalStackLayout Grid.Column="0" Spacing="1" VerticalOptions="Center">
-                            <Label Text="إضافة فاتورة"
+                            <Label x:Name="TitleLabel"
+                                   Text="إضافة فاتورة"
                                    FontFamily="CairoBold"
                                    FontSize="18"
                                    TextColor="{StaticResource LightPrimary}" />
-                            <Label Text="تسجيل فاتورة مبيعات أو دين جديد"
+                            <Label x:Name="SubtitleLabel"
+                                   Text="تسجيل فاتورة مبيعات أو دين جديد"
                                    FontFamily="CairoRegular"
                                    FontSize="12"
                                    TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -98,13 +100,15 @@
                                           VerticalOptions="Center" />
                                 </Border>
 
-                                <Label Text="فاتورة جديدة"
+                                <Label x:Name="HeroTitleLabel"
+                                       Text="فاتورة جديدة"
                                        FontFamily="CairoBold"
                                        FontSize="17"
                                        TextColor="{StaticResource ErrorRed}"
                                        HorizontalTextAlignment="Center" />
 
-                                <Label Text="حدد نوع الفاتورة وأدخل البيانات المطلوبة"
+                                <Label x:Name="HeroSubtitleLabel"
+                                       Text="حدد نوع الفاتورة وأدخل البيانات المطلوبة"
                                        FontFamily="CairoRegular"
                                        FontSize="12"
                                        TextColor="{StaticResource LightOnSurfaceVariant}"
@@ -125,7 +129,8 @@
                                               Fill="{StaticResource ErrorRed}"
                                               Aspect="Uniform"
                                               VerticalOptions="Center" />
-                                        <Label Text="اسم العميل"
+                                        <Label x:Name="AccountNameFieldLabel"
+                                               Text="اسم العميل"
                                                FontFamily="CairoBold"
                                                FontSize="12"
                                                TextColor="{StaticResource LightOnSurface}" />
@@ -306,8 +311,19 @@
                                                        HorizontalOptions="Fill"
                                                        VerticalOptions="Center"
                                                        VerticalTextAlignment="Center"
+                                                       TextChanged="OnItemNameTextChanged"
                                                        Completed="OnItemNameCompleted" />
                                             </Border>
+
+                                            <!-- اقتراحات الإكمال التلقائي لأسماء المنتجات مع آخر سعر محفوظ -->
+                                            <ScrollView x:Name="ItemSuggestionsScrollView"
+                                                        Orientation="Horizontal"
+                                                        HorizontalScrollBarVisibility="Never"
+                                                        IsVisible="False">
+                                                <HorizontalStackLayout x:Name="ItemSuggestionsContainer"
+                                                                       Spacing="6"
+                                                                       Padding="0,2" />
+                                            </ScrollView>
                                         </VerticalStackLayout>
 
                                         <!-- الكمية وسعر الصنف الواحد -->
@@ -381,6 +397,77 @@
                                                     </Grid>
                                                 </Border>
                                             </VerticalStackLayout>
+                                        </Grid>
+
+                                        <!-- اختصارات سريعة للأوزان والكميات الكسرية -->
+                                        <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                                            <Border Grid.Column="0"
+                                                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                    Stroke="{StaticResource LightOutlineVariant}"
+                                                    StrokeThickness="1"
+                                                    StrokeShape="RoundRectangle 10"
+                                                    HeightRequest="32">
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Tapped="OnQuickQuantityChipTapped" CommandParameter="1" />
+                                                </Border.GestureRecognizers>
+                                                <Label Text="كيلو"
+                                                       FontFamily="CairoSemiBold"
+                                                       FontSize="11.5"
+                                                       TextColor="{StaticResource LightPrimary}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center" />
+                                            </Border>
+
+                                            <Border Grid.Column="1"
+                                                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                    Stroke="{StaticResource LightOutlineVariant}"
+                                                    StrokeThickness="1"
+                                                    StrokeShape="RoundRectangle 10"
+                                                    HeightRequest="32">
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Tapped="OnQuickQuantityChipTapped" CommandParameter="0.5" />
+                                                </Border.GestureRecognizers>
+                                                <Label Text="نص كيلو"
+                                                       FontFamily="CairoSemiBold"
+                                                       FontSize="11.5"
+                                                       TextColor="{StaticResource LightPrimary}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center" />
+                                            </Border>
+
+                                            <Border Grid.Column="2"
+                                                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                    Stroke="{StaticResource LightOutlineVariant}"
+                                                    StrokeThickness="1"
+                                                    StrokeShape="RoundRectangle 10"
+                                                    HeightRequest="32">
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Tapped="OnQuickQuantityChipTapped" CommandParameter="0.25" />
+                                                </Border.GestureRecognizers>
+                                                <Label Text="ربع كيلو"
+                                                       FontFamily="CairoSemiBold"
+                                                       FontSize="11.5"
+                                                       TextColor="{StaticResource LightPrimary}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center" />
+                                            </Border>
+
+                                            <Border Grid.Column="3"
+                                                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                    Stroke="{StaticResource LightOutlineVariant}"
+                                                    StrokeThickness="1"
+                                                    StrokeShape="RoundRectangle 10"
+                                                    HeightRequest="32">
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Tapped="OnQuickQuantityChipTapped" CommandParameter="0.75" />
+                                                </Border.GestureRecognizers>
+                                                <Label Text="3 أرباع"
+                                                       FontFamily="CairoSemiBold"
+                                                       FontSize="11.5"
+                                                       TextColor="{StaticResource LightPrimary}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center" />
+                                            </Border>
                                         </Grid>
 
                                         <!-- رسالة تنبيه خاصة بإضافة الصنف (مثل: السعر صفر) -->
@@ -537,7 +624,8 @@
                                   Fill="{StaticResource White}"
                                   Aspect="Uniform"
                                   VerticalOptions="Center" />
-                            <Label Text="حفظ"
+                            <Label x:Name="SaveButtonLabel"
+                                   Text="حفظ"
                                    FontFamily="CairoBold"
                                    FontSize="15"
                                    TextColor="{StaticResource White}"

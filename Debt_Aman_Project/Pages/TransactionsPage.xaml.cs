@@ -4,6 +4,7 @@ using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
 using DebtAman.Logic.Constants;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Services;
 
 namespace Debt_Aman_Project.Pages;
@@ -16,7 +17,7 @@ public partial class TransactionsPage : ContentPage
 {
     // ثوابت النصوص في الصفحة.
     private const string PageTitle = "الحركات";
-    private const string SearchPlaceholder = "ابحث باستخدام رقم العميل أو اسم العميل...";
+    private const string SearchPlaceholder = "ابحث بالاسم أو رقم الجوال...";
     private const string YemenCountryCode = "967";
     private const int YemenLocalPhoneLength = 9;
 
@@ -24,6 +25,7 @@ public partial class TransactionsPage : ContentPage
     private readonly TransactionService _transactionService;
     private readonly InvoiceService _invoiceService;
     private readonly PaymentBondService _paymentBondService;
+    private readonly CustomerService _customerService;
     private readonly StoreService _storeService;
     private readonly MessageTemplateService _messageTemplateService;
     private readonly AppStartupService _appStartupService;
@@ -31,7 +33,8 @@ public partial class TransactionsPage : ContentPage
     // قائمة الحركات المعروضة حاليًا في الشاشة (تُضاف إليها كل دفعة جديدة 20 بـ 20).
     private readonly ObservableCollection<TransactionItem> _displayedTransactions = new();
 
-    // حالة التصفح والبحث الحالية.
+    // حالة التصفح والبحث والفلترة الحالية.
+    private CustomerAccountType? _currentAccountTypeFilter;
     private int _currentPage = PagingConstants.FirstPageNumber;
     private string _currentSearchQuery = string.Empty;
     private bool _isLoading;
@@ -39,10 +42,13 @@ public partial class TransactionsPage : ContentPage
     private bool _isDatabaseReady;
     private int _reloadVersion;
     private bool _isDeleting;
+    private bool _isOpeningOverlay;
 
     // مراجع النوافذ المنبثقة المُنشأة عند الحاجة فقط (Lazy) لتخفيف شجرة الواجهة وتسريع التنقل.
     private PaymentBondDetailsControl? _paymentBondDetailsOverlay;
     private InvoiceDetailsControl? _invoiceDetailsOverlay;
+    private AddInvoiceControl? _editInvoiceOverlay;
+    private AddPaymentBondControl? _editPaymentBondOverlay;
 
     /// <summary>
     /// يهيئ صفحة الحركات ويستقبل خدمات طبقة المنطق عبر Dependency Injection.
@@ -51,6 +57,7 @@ public partial class TransactionsPage : ContentPage
         TransactionService transactionService,
         InvoiceService invoiceService,
         PaymentBondService paymentBondService,
+        CustomerService customerService,
         StoreService storeService,
         MessageTemplateService messageTemplateService,
         AppStartupService appStartupService)
@@ -60,6 +67,7 @@ public partial class TransactionsPage : ContentPage
         _transactionService = transactionService;
         _invoiceService = invoiceService;
         _paymentBondService = paymentBondService;
+        _customerService = customerService;
         _storeService = storeService;
         _messageTemplateService = messageTemplateService;
         _appStartupService = appStartupService;
@@ -76,7 +84,7 @@ public partial class TransactionsPage : ContentPage
         HeaderControl.Load(PageTitle, "جاري التحميل...");
         TransactionsSearchControl.Load(SearchPlaceholder);
 
-        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Group");
+        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Ledger");
         TransactionsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SwapHoriz");
         SettingsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Settings");
     }
@@ -108,9 +116,10 @@ public partial class TransactionsPage : ContentPage
 
             int version = ++_reloadVersion;
             string searchQuery = _currentSearchQuery;
+            CustomerAccountType? accountTypeFilter = _currentAccountTypeFilter;
             var firstQuery = BuildQuery(PagingConstants.FirstPageNumber, searchQuery);
 
-            Task<int> countTask = Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery));
+            Task<int> countTask = Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery, accountType: accountTypeFilter));
             Task<List<TransactionItem>> batchTask = Task.Run(() => _transactionService.GetPagedAsync(firstQuery));
 
             await Task.WhenAll(countTask, batchTask);
@@ -136,7 +145,8 @@ public partial class TransactionsPage : ContentPage
         try
         {
             string searchQuery = _currentSearchQuery;
-            int totalCount = await Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery));
+            CustomerAccountType? accountTypeFilter = _currentAccountTypeFilter;
+            int totalCount = await Task.Run(() => _transactionService.GetTotalCountAsync(TransactionFilter.All, searchQuery, accountType: accountTypeFilter));
             HeaderControl.Load(PageTitle, $"{totalCount} حركات مسجلة");
         }
         catch (Exception ex)
@@ -212,6 +222,7 @@ public partial class TransactionsPage : ContentPage
     {
         return string.Equals(a.Id, b.Id, StringComparison.Ordinal)
             && a.Type == b.Type
+            && a.AccountType == b.AccountType
             && a.Number == b.Number
             && a.Amount == b.Amount
             && a.SettledAmount == b.SettledAmount
@@ -220,15 +231,88 @@ public partial class TransactionsPage : ContentPage
             && string.Equals(a.IssueDate, b.IssueDate, StringComparison.Ordinal);
     }
 
-    private static TransactionQuery BuildQuery(int pageNumber, string searchText)
+    private TransactionQuery BuildQuery(int pageNumber, string searchText)
     {
         return new TransactionQuery
         {
             Filter = TransactionFilter.All,
+            AccountType = _currentAccountTypeFilter,
             SearchText = searchText,
             PageNumber = pageNumber,
             PageSize = PagingConstants.DefaultPageSize
         };
+    }
+
+    private async void OnAllAccountsFilterTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentAccountTypeFilter is null)
+        {
+            return;
+        }
+
+        await SwitchAccountTypeFilterAsync(null);
+    }
+
+    private async void OnCustomersOnlyFilterTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentAccountTypeFilter == CustomerAccountType.Customer)
+        {
+            return;
+        }
+
+        await SwitchAccountTypeFilterAsync(CustomerAccountType.Customer);
+    }
+
+    private async void OnSuppliersOnlyFilterTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentAccountTypeFilter == CustomerAccountType.Supplier)
+        {
+            return;
+        }
+
+        await SwitchAccountTypeFilterAsync(CustomerAccountType.Supplier);
+    }
+
+    private async Task SwitchAccountTypeFilterAsync(CustomerAccountType? filter)
+    {
+        _currentAccountTypeFilter = filter;
+        UpdateAccountTypeFilterStyle();
+
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            await RefreshHeaderCountAsync();
+            await ReloadTransactionsAsync();
+        }, nameof(SwitchAccountTypeFilterAsync));
+    }
+
+    private void UpdateAccountTypeFilterStyle()
+    {
+        Color activeBg = GetColorResource("BrandNavy");
+        Color activeText = Colors.White;
+        Color inactiveText = GetColorResource("LightOnSurface");
+
+        bool isAll = _currentAccountTypeFilter is null;
+        bool isCustomers = _currentAccountTypeFilter == CustomerAccountType.Customer;
+        bool isSuppliers = _currentAccountTypeFilter == CustomerAccountType.Supplier;
+
+        AllAccountsFilterButton.BackgroundColor = isAll ? activeBg : Colors.Transparent;
+        AllAccountsFilterLabel.TextColor = isAll ? activeText : inactiveText;
+
+        CustomersOnlyFilterButton.BackgroundColor = isCustomers ? activeBg : Colors.Transparent;
+        CustomersOnlyFilterLabel.TextColor = isCustomers ? activeText : inactiveText;
+
+        SuppliersOnlyFilterButton.BackgroundColor = isSuppliers ? activeBg : Colors.Transparent;
+        SuppliersOnlyFilterLabel.TextColor = isSuppliers ? activeText : inactiveText;
+    }
+
+    private static Color GetColorResource(string key)
+    {
+        if (Application.Current?.Resources.TryGetValue(key, out object? value) == true && value is Color color)
+        {
+            return color;
+        }
+
+        return Colors.Black;
     }
 
     /// <summary>
@@ -323,6 +407,7 @@ public partial class TransactionsPage : ContentPage
         _paymentBondDetailsOverlay = new PaymentBondDetailsControl { IsVisible = false };
         _paymentBondDetailsOverlay.WhatsAppClicked += OnBondDetailsWhatsAppClicked;
         _paymentBondDetailsOverlay.SmsClicked += OnBondDetailsSmsClicked;
+        _paymentBondDetailsOverlay.EditClicked += OnBondDetailsEditClicked;
         _paymentBondDetailsOverlay.DeleteClicked += OnBondDetailsDeleteClicked;
         _paymentBondDetailsOverlay.Closed += OnBondDetailsClosed;
         OverlaysHost.Children.Add(_paymentBondDetailsOverlay);
@@ -339,10 +424,150 @@ public partial class TransactionsPage : ContentPage
         _invoiceDetailsOverlay = new InvoiceDetailsControl { IsVisible = false };
         _invoiceDetailsOverlay.WhatsAppClicked += OnInvoiceDetailsWhatsAppClicked;
         _invoiceDetailsOverlay.SmsClicked += OnInvoiceDetailsSmsClicked;
+        _invoiceDetailsOverlay.EditClicked += OnInvoiceDetailsEditClicked;
         _invoiceDetailsOverlay.DeleteClicked += OnInvoiceDetailsDeleteClicked;
         _invoiceDetailsOverlay.Closed += OnInvoiceDetailsClosed;
         OverlaysHost.Children.Add(_invoiceDetailsOverlay);
         return _invoiceDetailsOverlay;
+    }
+
+    private AddInvoiceControl EnsureEditInvoiceOverlay()
+    {
+        if (_editInvoiceOverlay is not null)
+        {
+            return _editInvoiceOverlay;
+        }
+
+        _editInvoiceOverlay = new AddInvoiceControl { IsVisible = false };
+        _editInvoiceOverlay.Saved += OnEditTransactionSaved;
+        _editInvoiceOverlay.Cancelled += OnEditInvoiceCancelled;
+        OverlaysHost.Children.Add(_editInvoiceOverlay);
+        return _editInvoiceOverlay;
+    }
+
+    private AddPaymentBondControl EnsureEditPaymentBondOverlay()
+    {
+        if (_editPaymentBondOverlay is not null)
+        {
+            return _editPaymentBondOverlay;
+        }
+
+        _editPaymentBondOverlay = new AddPaymentBondControl { IsVisible = false };
+        _editPaymentBondOverlay.Saved += OnEditTransactionSaved;
+        _editPaymentBondOverlay.Cancelled += OnEditBondCancelled;
+        OverlaysHost.Children.Add(_editPaymentBondOverlay);
+        return _editPaymentBondOverlay;
+    }
+
+    private async void OnInvoiceDetailsEditClicked(object? sender, TransactionItem item)
+    {
+        if (_isOpeningOverlay)
+        {
+            return;
+        }
+
+        _isOpeningOverlay = true;
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                Invoice? fullInvoice = await _invoiceService.GetByIdWithItemsAsync(item.Id);
+                if (fullInvoice is null)
+                {
+                    await DisplayAlertAsync("تنبيه", "تعذّر العثور على الفاتورة المطلوب تعديلها.", "حسناً");
+                    return;
+                }
+
+                Customer customer = await _customerService.GetByIdAsync(item.CustomerId)
+                    ?? new Customer { Id = item.CustomerId, Name = item.CustomerName, AccountType = item.AccountType };
+
+                if (_invoiceDetailsOverlay is not null)
+                {
+                    _invoiceDetailsOverlay.IsVisible = false;
+                }
+
+                AddInvoiceControl editOverlay = EnsureEditInvoiceOverlay();
+                editOverlay.IsVisible = true;
+                editOverlay.LoadForEdit(_invoiceService, customer, fullInvoice);
+            }, nameof(OnInvoiceDetailsEditClicked), this, "تعذّر فتح شاشة تعديل الفاتورة.");
+        }
+        finally
+        {
+            _isOpeningOverlay = false;
+        }
+    }
+
+    private async void OnBondDetailsEditClicked(object? sender, TransactionItem item)
+    {
+        if (_isOpeningOverlay)
+        {
+            return;
+        }
+
+        _isOpeningOverlay = true;
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                PaymentBond? fullBond = await _paymentBondService.GetByIdWithAllocationsAsync(item.Id);
+                if (fullBond is null)
+                {
+                    await DisplayAlertAsync("تنبيه", "تعذّر العثور على سند القبض المطلوب تعديله.", "حسناً");
+                    return;
+                }
+
+                Customer customer = await _customerService.GetByIdAsync(item.CustomerId)
+                    ?? new Customer { Id = item.CustomerId, Name = item.CustomerName, AccountType = item.AccountType };
+
+                if (_paymentBondDetailsOverlay is not null)
+                {
+                    _paymentBondDetailsOverlay.IsVisible = false;
+                }
+
+                AddPaymentBondControl editOverlay = EnsureEditPaymentBondOverlay();
+                editOverlay.IsVisible = true;
+                editOverlay.LoadForEdit(_paymentBondService, customer, fullBond);
+            }, nameof(OnBondDetailsEditClicked), this, "تعذّر فتح شاشة تعديل سند القبض.");
+        }
+        finally
+        {
+            _isOpeningOverlay = false;
+        }
+    }
+
+    private async void OnEditTransactionSaved(object? sender, object e)
+    {
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            if (_editInvoiceOverlay is not null)
+            {
+                _editInvoiceOverlay.IsVisible = false;
+            }
+
+            if (_editPaymentBondOverlay is not null)
+            {
+                _editPaymentBondOverlay.IsVisible = false;
+            }
+
+            await RefreshHeaderCountAsync();
+            await ReloadTransactionsAsync();
+        }, nameof(OnEditTransactionSaved), this, "تم حفظ التعديل لكن تعذّر تحديث القائمة.");
+    }
+
+    private void OnEditInvoiceCancelled(object? sender, EventArgs e)
+    {
+        if (_editInvoiceOverlay is not null)
+        {
+            _editInvoiceOverlay.IsVisible = false;
+        }
+    }
+
+    private void OnEditBondCancelled(object? sender, EventArgs e)
+    {
+        if (_editPaymentBondOverlay is not null)
+        {
+            _editPaymentBondOverlay.IsVisible = false;
+        }
     }
 
     private async void OnTransactionCardClicked(object? sender, TransactionItem item)
@@ -364,6 +589,12 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     private async Task OpenInvoiceDetailsAsync(TransactionItem invoiceItem)
     {
+        if (_isOpeningOverlay)
+        {
+            return;
+        }
+
+        _isOpeningOverlay = true;
         try
         {
             List<InvoiceItem>? items = null;
@@ -380,6 +611,10 @@ public partial class TransactionsPage : ContentPage
         catch (Exception)
         {
             await DisplayAlertAsync("تنبيه", "تعذّر تحميل تفاصيل الفاتورة. يرجى المحاولة مرة أخرى.", "حسناً");
+        }
+        finally
+        {
+            _isOpeningOverlay = false;
         }
     }
 
@@ -398,7 +633,7 @@ public partial class TransactionsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(invoice.CustomerPhone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(invoice.AccountType), "حسناً");
             return;
         }
 
@@ -406,7 +641,7 @@ public partial class TransactionsPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatInvoiceMessage(
-                MessageTemplateStore.GetInvoiceTemplate(),
+                MessageTemplateStore.GetInvoiceTemplate(invoice.AccountType),
                 invoice,
                 _invoiceDetailsOverlay?.CurrentItems,
                 storeName);
@@ -427,7 +662,7 @@ public partial class TransactionsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(invoice.CustomerPhone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(invoice.AccountType), "حسناً");
             return;
         }
 
@@ -435,7 +670,7 @@ public partial class TransactionsPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatInvoiceMessage(
-                MessageTemplateStore.GetInvoiceTemplate(),
+                MessageTemplateStore.GetInvoiceTemplate(invoice.AccountType),
                 invoice,
                 _invoiceDetailsOverlay?.CurrentItems,
                 storeName);
@@ -512,7 +747,7 @@ public partial class TransactionsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(bond.CustomerPhone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(bond.AccountType), "حسناً");
             return;
         }
 
@@ -520,7 +755,7 @@ public partial class TransactionsPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatReceiptMessage(
-                MessageTemplateStore.GetReceiptTemplate(),
+                MessageTemplateStore.GetReceiptTemplate(bond.AccountType),
                 bond,
                 storeName);
             string whatsappMessage = _messageTemplateService.AppendWhatsAppSignature(message);
@@ -540,7 +775,7 @@ public partial class TransactionsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(bond.CustomerPhone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(bond.AccountType), "حسناً");
             return;
         }
 
@@ -548,7 +783,7 @@ public partial class TransactionsPage : ContentPage
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
             string message = _messageTemplateService.FormatReceiptMessage(
-                MessageTemplateStore.GetReceiptTemplate(),
+                MessageTemplateStore.GetReceiptTemplate(bond.AccountType),
                 bond,
                 storeName);
             if (Sms.Default.IsComposeSupported)
@@ -580,7 +815,7 @@ public partial class TransactionsPage : ContentPage
         {
             bool confirmed = await DisplayAlertAsync(
                 "تأكيد الحذف",
-                $"هل أنت متأكد من حذف سند القبض #RC-{bond.Number} بقيمة {bond.Amount:N0} ر.ي؟",
+                $"هل أنت متأكد من حذف {AccountTypeLabels.BondDefinite(bond.AccountType)} #RC-{bond.Number} بقيمة {bond.Amount:N0} ر.ي؟",
                 "حذف",
                 "إلغاء");
 
@@ -628,6 +863,20 @@ public partial class TransactionsPage : ContentPage
     /// </summary>
     protected override bool OnBackButtonPressed()
     {
+        if (_editInvoiceOverlay is { IsVisible: true })
+        {
+            _editInvoiceOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard();
+            return true;
+        }
+
+        if (_editPaymentBondOverlay is { IsVisible: true })
+        {
+            _editPaymentBondOverlay.IsVisible = false;
+            KeyboardHelper.HideKeyboard();
+            return true;
+        }
+
         if (_invoiceDetailsOverlay is { IsVisible: true })
         {
             _invoiceDetailsOverlay.IsVisible = false;

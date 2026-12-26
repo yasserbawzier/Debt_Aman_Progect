@@ -50,6 +50,7 @@ namespace Debt_Aman_Project
         {
             base.OnActivityResult(requestCode, resultCode, data);
             PlatformPdfExporter.HandleAndroidFolderPickerResult(requestCode, resultCode, data);
+            PlatformContactPicker.HandleAndroidContactPickerResult(requestCode, resultCode, data);
         }
     }
 }

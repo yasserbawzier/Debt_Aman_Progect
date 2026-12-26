@@ -80,7 +80,7 @@ public static class MauiProgram
 
         // نسجّل إعدادات وعميل HTTP المشترك (باستخدام المعالج الأصلي لكل منصة لضمان استقرار الاتصال على أندرويد).
         services.AddSingleton(_ => CloudSyncConfig.CreateOptions());
-        services.AddSingleton(_ => new HttpClient());
+        services.AddSingleton(_ => new HttpClient { Timeout = Timeout.InfiniteTimeSpan });
 
         // نسجّل خدمات المنطق (Services) التي تتعامل معها الواجهة فقط.
         services.AddSingleton<AppStartupService>();

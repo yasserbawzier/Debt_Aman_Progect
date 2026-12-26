@@ -32,39 +32,52 @@ public class CustomerService
     }
 
     /// <summary>
-    /// يرجع العدد الإجمالي للعملاء النشطين المسجلين لعرضه في الواجهة.
+    /// يجلب عميلًا نشطًا واحدًا بمعرّفه مع رصيده وآخر دفعة محسوبة لحظيًا.
     /// </summary>
-    /// <returns>عدد العملاء النشطين.</returns>
-    public async Task<int> GetActiveCountAsync()
+    public async Task<Customer?> GetByIdAsync(string customerId)
     {
-        // نطلب عدد العملاء النشطين من مستودع العملاء.
-        return await _customerRepository.GetActiveCountAsync();
+        if (string.IsNullOrWhiteSpace(customerId))
+        {
+            throw new ArgumentException("معرّف العميل مطلوب.", nameof(customerId));
+        }
+
+        return await _customerRepository.GetByIdAsync(customerId.Trim());
     }
 
     /// <summary>
-    /// يبحث عن العملاء بذكاء: يبحث بالهاتف إذا كان النص أرقامًا فقط، وبالاسم في غير ذلك.
+    /// يرجع العدد الإجمالي للعملاء النشطين المسجلين لعرضه في الواجهة.
     /// </summary>
-    /// <param name="query">النص الذي كتبه المستخدم في شريط البحث.</param>
-    /// <param name="pageNumber">رقم الصفحة المطلوبة.</param>
-    /// <param name="pageSize">عدد النتائج في الصفحة.</param>
-    /// <returns>قائمة العملاء المطابقين للبحث.</returns>
-    public async Task<List<Customer>> SearchAsync(string query, int pageNumber = PagingConstants.FirstPageNumber, int pageSize = PagingConstants.DefaultPageSize)
+    /// <returns>عدد العملاء النشطين.</returns>
+    public async Task<int> GetActiveCountAsync(CustomerAccountType accountType = CustomerAccountType.Customer)
+    {
+        // نطلب عدد العملاء أو الموردين النشطين من مستودع العملاء.
+        return await _customerRepository.GetActiveCountAsync(accountType);
+    }
+
+    /// <summary>
+    /// يبحث عن العملاء أو الموردين بذكاء: يبحث بالهاتف إذا كان النص أرقامًا فقط، وبالاسم في غير ذلك.
+    /// </summary>
+    public async Task<List<Customer>> SearchAsync(
+        string query,
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // إذا كان النص فارغًا نرجع القائمة العادية بالصفحات.
         if (string.IsNullOrWhiteSpace(query))
         {
-            return await GetPagedAsync(pageNumber, pageSize);
+            return await GetPagedAsync(pageNumber, pageSize, accountType);
         }
 
         // نتحقق هل النص يحتوي أرقامًا فقط لنختار البحث بالهاتف أم بالاسم (بعد تحويل الأرقام العربية لإنجليزية).
         string normalizedQuery = DigitNormalizer.NormalizeToEnglishDigits(query);
         if (IsPhoneSearchQuery(normalizedQuery))
         {
-            return await SearchByPhoneAsync(normalizedQuery, pageNumber, pageSize);
+            return await SearchByPhoneAsync(normalizedQuery, pageNumber, pageSize, accountType);
         }
 
         // نبحث بالاسم إذا احتوى النص على أحرف.
-        return await SearchByNameAsync(query, pageNumber, pageSize);
+        return await SearchByNameAsync(query, pageNumber, pageSize, accountType);
     }
 
     /// <summary>
@@ -95,27 +108,31 @@ public class CustomerService
     /// <param name="pageNumber">رقم الصفحة المطلوبة (يبدأ من 1).</param>
     /// <param name="pageSize">عدد العملاء في الصفحة الواحدة.</param>
     /// <returns>قائمة العملاء في الصفحة المطلوبة.</returns>
-    public async Task<List<Customer>> GetPagedAsync(int pageNumber = PagingConstants.FirstPageNumber, int pageSize = PagingConstants.DefaultPageSize)
+    public async Task<List<Customer>> GetPagedAsync(
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نتحقق أن رقم الصفحة وحجمها ضمن الحدود المسموحة قبل استدعاء طبقة البيانات.
         ValidatePaging(pageNumber, pageSize);
 
         // نطلب الصفحة من مستودع العملاء ونرجعها للواجهة.
-        return await _customerRepository.GetPagedAsync(pageNumber, pageSize);
+        return await _customerRepository.GetPagedAsync(pageNumber, pageSize, accountType);
     }
 
     /// <summary>
-    /// يجلب دفعة (20 عميلًا) حسب الفلتر والترتيب المختار أو حسب نص البحث إذا وُجد.
+    /// يجلب دفعة (20 سجلًا) حسب الفلتر والترتيب المختار ونوع الحساب أو حسب نص البحث إذا وُجد.
     /// </summary>
     public async Task<List<Customer>> GetFilteredAsync(
         CustomerListFilter filter,
         string? searchText,
         int pageNumber = PagingConstants.FirstPageNumber,
-        int pageSize = PagingConstants.DefaultPageSize)
+        int pageSize = PagingConstants.DefaultPageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         if (!string.IsNullOrWhiteSpace(searchText))
         {
-            return await SearchAsync(searchText, pageNumber, pageSize);
+            return await SearchAsync(searchText, pageNumber, pageSize, accountType);
         }
 
         ValidatePaging(pageNumber, pageSize);
@@ -123,23 +140,23 @@ public class CustomerService
             ? DateTime.Now.AddDays(-OverdueDaysThreshold).ToString(IsoDateTimeFormat, CultureInfo.InvariantCulture)
             : null;
 
-        return await _customerRepository.GetFilteredPagedAsync(filter, pageNumber, pageSize, overdueCutoffIso);
+        return await _customerRepository.GetFilteredPagedAsync(filter, pageNumber, pageSize, overdueCutoffIso, accountType);
     }
 
     /// <summary>
-    /// يجلب جميع العملاء المدينين مرتبين من الأعلى دينًا لتصدير تقرير الديون الشامل PDF.
+    /// يجلب جميع الحسابات ذات الرصيد الموجب حسب التصنيف لتصدير تقرير أرصدة الحسابات PDF.
     /// </summary>
-    public async Task<List<Customer>> GetAllDebtorsForReportAsync()
+    public async Task<List<Customer>> GetAllDebtorsForReportAsync(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        return await _customerRepository.GetAllDebtorsForReportAsync();
+        return await _customerRepository.GetAllDebtorsForReportAsync(accountType);
     }
 
     /// <summary>
-    /// يجلب جميع العملاء الذين لهم فلوس مرتبين من الأكثر رصيدًا دائنًا لتصدير التقرير الشامل PDF.
+    /// يجلب جميع الحسابات ذات الرصيد السالب حسب التصنيف لتصدير تقرير أرصدة الحسابات PDF.
     /// </summary>
-    public async Task<List<Customer>> GetAllCreditorsForReportAsync()
+    public async Task<List<Customer>> GetAllCreditorsForReportAsync(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        return await _customerRepository.GetAllCreditorsForReportAsync();
+        return await _customerRepository.GetAllCreditorsForReportAsync(accountType);
     }
 
     /// <summary>
@@ -166,10 +183,13 @@ public class CustomerService
 
         if (customer.Balance > 0m && DateTime.TryParse(customer.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime createdDate))
         {
+            bool isSupplier = AccountTypeLabels.IsSupplier(customer.AccountType);
             int daysSinceCreated = Math.Max(0, (DateTime.Today - createdDate.Date).Days);
             bool isOverdue = daysSinceCreated >= OverdueDaysThreshold;
-            string elapsedText = daysSinceCreated == 0 ? "عميل جديد اليوم" : $"منذ {daysSinceCreated} يوم";
-            return ("لم يسدّد بعد", elapsedText, isOverdue);
+            string newTodayText = isSupplier ? "مورد جديد اليوم" : "عميل جديد اليوم";
+            string elapsedText = daysSinceCreated == 0 ? newTodayText : $"منذ {daysSinceCreated} يوم";
+            string noPaymentText = isSupplier ? "لم يتم السداد بعد" : "لم يسدّد بعد";
+            return (noPaymentText, elapsedText, isOverdue);
         }
 
         return ("لا توجد دفعات سداد مسجلة", string.Empty, false);
@@ -200,57 +220,57 @@ public class CustomerService
     /// <param name="pageNumber">رقم الصفحة المطلوبة.</param>
     /// <param name="pageSize">عدد النتائج في الصفحة.</param>
     /// <returns>قائمة العملاء المطابقين للبحث.</returns>
-    public async Task<List<Customer>> SearchByNameAsync(string searchText, int pageNumber = PagingConstants.FirstPageNumber, int pageSize = PagingConstants.DefaultPageSize)
+    public async Task<List<Customer>> SearchByNameAsync(
+        string searchText,
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نتحقق من صحة رقم الصفحة وحجمها أولًا.
         ValidatePaging(pageNumber, pageSize);
 
-        // إذا كان نص البحث فارغًا نرجع قائمة العملاء العادية بدل البحث الفارغ.
+        // إذا كان نص البحث فارغًا نرجع القائمة العادية بدل البحث الفارغ.
         if (string.IsNullOrWhiteSpace(searchText))
         {
-            return await _customerRepository.GetPagedAsync(pageNumber, pageSize);
+            return await _customerRepository.GetPagedAsync(pageNumber, pageSize, accountType);
         }
 
         // نمرّر نص البحث لطبقة البيانات لتنفيذ البحث داخل SQLite.
-        return await _customerRepository.SearchByNameAsync(searchText, pageNumber, pageSize);
+        return await _customerRepository.SearchByNameAsync(searchText, pageNumber, pageSize, accountType);
     }
 
-    /// <summary>
-    /// يبحث عن العملاء برقم الهاتف بعد التحقق من معاملات التصفح.
-    /// </summary>
-    /// <param name="phoneNumber">رقم الهاتف أو جزء منه.</param>
-    /// <param name="pageNumber">رقم الصفحة المطلوبة.</param>
-    /// <param name="pageSize">عدد النتائج في الصفحة.</param>
-    /// <returns>قائمة العملاء المطابقين لرقم الهاتف.</returns>
-    public async Task<List<Customer>> SearchByPhoneAsync(string phoneNumber, int pageNumber = PagingConstants.FirstPageNumber, int pageSize = PagingConstants.DefaultPageSize)
+    public async Task<List<Customer>> SearchByPhoneAsync(
+        string phoneNumber,
+        int pageNumber = PagingConstants.FirstPageNumber,
+        int pageSize = PagingConstants.DefaultPageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نتحقق من صحة رقم الصفحة وحجمها أولًا.
         ValidatePaging(pageNumber, pageSize);
 
-        // إذا كان رقم الهاتف فارغًا نرجع قائمة العملاء العادية.
+        // إذا كان رقم الهاتف فارغًا نرجع القائمة العادية.
         if (string.IsNullOrWhiteSpace(phoneNumber))
         {
-            return await _customerRepository.GetPagedAsync(pageNumber, pageSize);
+            return await _customerRepository.GetPagedAsync(pageNumber, pageSize, accountType);
         }
 
         // نمرّر رقم الهاتف لطبقة البيانات للبحث داخل SQLite.
-        return await _customerRepository.SearchByPhoneAsync(phoneNumber, pageNumber, pageSize);
+        return await _customerRepository.SearchByPhoneAsync(phoneNumber, pageNumber, pageSize, accountType);
     }
 
     /// <summary>
-    /// يتحقق من بيانات العميل الجديد ويجهّز معرّفه وتواريخه ثم يحفظه.
+    /// يتحقق من بيانات العميل أو المورد الجديد ويجهّز معرّفه وتواريخه ثم يحفظه.
     /// </summary>
-    /// <param name="customer">بيانات العميل المراد إضافته.</param>
-    /// <returns>كائن العميل بعد تجهيزه وحفظه.</returns>
     public async Task<Customer> AddAsync(Customer customer)
     {
-        // نتحقق من صحة بيانات العميل وننظّف النصوص قبل الحفظ.
+        // نتحقق من صحة البيانات وننظّف النصوص قبل الحفظ.
         ValidateAndNormalizeCustomer(customer);
 
-        // نمنع إضافة عميل جديد إذا كان هناك عميل نشط مسجل بنفس الاسم مسبقًا.
-        if (await _customerRepository.ExistsByNameAsync(customer.Name))
+        // نمنع التكرار ضمن نفس التصنيف (عملاء منفصلين عن الموردين).
+        if (await _customerRepository.ExistsByNameAsync(customer.Name, accountType: customer.AccountType))
         {
-            throw new ArgumentException("يوجد عميل مسجل بنفس الاسم مسبقًا.", nameof(customer));
+            string role = AccountTypeLabels.RoleIndefinite(customer.AccountType);
+            throw new ArgumentException($"يوجد {role} مسجل بنفس الاسم مسبقًا.", nameof(customer));
         }
 
         // نولّد معرّفًا فريدًا جديدًا (GUID) ونجهّز القيم الافتراضية والتوقيت الحالي بصيغة ISO8601.
@@ -284,11 +304,12 @@ public class CustomerService
             throw new ArgumentException("معرّف العميل مطلوب لإتمام التعديل.", nameof(customer));
         }
 
-        // ننظّف المسافات من المعرّف ونمنع تكرار الاسم مع عميل نشط آخر.
+        // ننظّف المسافات من المعرّف ونمنع تكرار الاسم مع سجل نشط آخر ضمن نفس التصنيف.
         customer.Id = customer.Id.Trim();
-        if (await _customerRepository.ExistsByNameAsync(customer.Name, customer.Id))
+        if (await _customerRepository.ExistsByNameAsync(customer.Name, customer.Id, customer.AccountType))
         {
-            throw new ArgumentException("يوجد عميل آخر مسجل بنفس الاسم مسبقًا.", nameof(customer));
+            string role = AccountTypeLabels.RoleIndefinite(customer.AccountType);
+            throw new ArgumentException($"يوجد {role} آخر مسجل بنفس الاسم مسبقًا.", nameof(customer));
         }
 
         // نحدّث تاريخ آخر تعديل بالوقت الحالي.
@@ -327,16 +348,20 @@ public class CustomerService
         string safeStoreName = string.IsNullOrWhiteSpace(storeName) ? "أمان الديون" : storeName.Trim();
         decimal displayAmount = Math.Abs(customer.Balance);
 
-        // رصيد موجب يعني على العميل مبلغ مستحق.
+        bool isSupplier = AccountTypeLabels.IsSupplier(customer.AccountType);
+
+        // رصيد موجب يعني على العميل مبلغ مستحق، وللمورد مبلغ مستحق له لدينا.
         if (customer.Balance > 0m)
         {
-            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، عليك رصيد {displayAmount:N0} ر.ي. شكراً لتعاملكم معنا.";
+            string phrase = isSupplier ? "لك رصيد" : "عليك رصيد";
+            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، {phrase} {displayAmount:N0} ر.ي. شكراً لتعاملكم معنا.";
         }
 
-        // رصيد سالب يعني للعميل مبلغ دائن لدينا.
+        // رصيد سالب يعني للعميل مبلغ دائن لدينا، وعلى المورد مبلغ مستحق لنا.
         if (customer.Balance < 0m)
         {
-            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، لك رصيد {displayAmount:N0} ر.ي. شكراً لتعاملكم معنا.";
+            string phrase = isSupplier ? "عليك رصيد" : "لك رصيد";
+            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، {phrase} {displayAmount:N0} ر.ي. شكراً لتعاملكم معنا.";
         }
 
         // رصيد صفر يعني الحساب مسدّد بالكامل.
@@ -355,10 +380,10 @@ public class CustomerService
             throw new ArgumentNullException(nameof(customer), "بيانات العميل مطلوبة.");
         }
 
-        // نتحقق أن اسم العميل مُدخل وليس مسافات فقط.
+        // نتحقق أن اسم العميل أو المورد مُدخل وليس مسافات فقط.
         if (string.IsNullOrWhiteSpace(customer.Name))
         {
-            throw new ArgumentException("يرجى إدخال اسم العميل.", nameof(customer));
+            throw new ArgumentException($"يرجى إدخال {AccountTypeLabels.NameField(customer.AccountType)}.", nameof(customer));
         }
 
         // نمنع إدخال حد ائتماني سالب.

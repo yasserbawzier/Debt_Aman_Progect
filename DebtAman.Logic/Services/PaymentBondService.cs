@@ -99,6 +99,39 @@ public class PaymentBondService
     }
 
     /// <summary>
+    /// يتحقق من بيانات سند القبض المعدّل ويحدّثه مع إعادة توزيع FIFO عند تغيّر المبلغ أو التاريخ.
+    /// </summary>
+    public async Task<PaymentBond> UpdateAsync(PaymentBond bond)
+    {
+        if (bond is null)
+        {
+            throw new ArgumentNullException(nameof(bond), "بيانات سند القبض مطلوبة.");
+        }
+
+        if (string.IsNullOrWhiteSpace(bond.Id))
+        {
+            throw new ArgumentException("معرّف سند القبض مطلوب لإتمام التعديل.", nameof(bond));
+        }
+
+        bond.Id = bond.Id.Trim();
+        bond.Amount = Math.Round(bond.Amount, 0, MidpointRounding.AwayFromZero);
+        if (bond.Amount <= 0m)
+        {
+            throw new ArgumentException("يرجى إدخال مبلغ سداد صحيح أكبر من صفر.", nameof(bond));
+        }
+
+        bond.Notes = string.IsNullOrWhiteSpace(bond.Notes) ? null : bond.Notes.Trim();
+
+        bool updated = await _paymentBondRepository.UpdateAsync(bond);
+        if (!updated)
+        {
+            throw new InvalidOperationException("تعذّر العثور على سند القبض المطلوب تعديله.");
+        }
+
+        return bond;
+    }
+
+    /// <summary>
     /// يحذف سند القبض وتوزيعاته حذفًا ناعمًا داخل معاملة واحدة.
     /// </summary>
     public async Task<bool> SoftDeleteAsync(string bondId)
@@ -123,7 +156,12 @@ public class PaymentBondService
         string dateText = transaction.IssueDate.Length >= 10 ? transaction.IssueDate[..10] : transaction.IssueDate;
         string notesPart = string.IsNullOrWhiteSpace(transaction.Notes) ? string.Empty : $" | ملاحظة: {transaction.Notes.Trim()}";
 
-        return $"مرحباً {transaction.CustomerName}، معك متجر {safeStoreName}. تم استلام مبلغ {transaction.Amount:N0} ر.ي بموجب سند قبض رقم #RC-{transaction.Number} بتاريخ {dateText}{notesPart}. شكراً لتعاملكم معنا.";
+        bool isSupplier = AccountTypeLabels.IsSupplier(transaction.AccountType);
+        string actionText = isSupplier
+            ? $"تم تسديد مبلغ {transaction.Amount:N0} ر.ي لحسابكم بموجب سند رقم #RC-{transaction.Number}"
+            : $"تم استلام مبلغ {transaction.Amount:N0} ر.ي بموجب سند قبض رقم #RC-{transaction.Number}";
+
+        return $"مرحباً {transaction.CustomerName}، معك متجر {safeStoreName}. {actionText} بتاريخ {dateText}{notesPart}. شكراً لتعاملكم معنا.";
     }
 
     /// <summary>
@@ -153,9 +191,10 @@ public class PaymentBondService
 
         if (string.IsNullOrWhiteSpace(bond.CustomerId))
         {
-            throw new ArgumentException("يرجى اختيار العميل قبل حفظ سند القبض.", nameof(bond));
+            throw new ArgumentException("يرجى اختيار الحساب قبل حفظ السند.", nameof(bond));
         }
 
+        bond.Amount = Math.Round(bond.Amount, 0, MidpointRounding.AwayFromZero);
         if (bond.Amount <= 0m)
         {
             throw new ArgumentException("يرجى إدخال مبلغ سداد صحيح أكبر من صفر.", nameof(bond));

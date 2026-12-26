@@ -4,6 +4,7 @@ using Debt_Aman_Project.Controls;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
 using DebtAman.Logic.Constants;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Services;
 
 namespace Debt_Aman_Project.Pages;
@@ -15,8 +16,9 @@ namespace Debt_Aman_Project.Pages;
 public partial class ClientsPage : ContentPage
 {
     // نصوص الصفحة الثابتة لمنع النصوص السحرية.
-    private const string PageTitle = "العملاء";
-    private const string SearchPlaceholder = "ابحث باسم العميل أو رقمه...";
+    private const string PageTitle = "دفتر الديون";
+    private const string CustomersSearchPlaceholder = "ابحث باسم العميل أو رقمه...";
+    private const string SuppliersSearchPlaceholder = "ابحث باسم المورد أو رقمه...";
     private const string YemenCountryCode = "967";
     private const int YemenLocalPhoneLength = 9;
 
@@ -32,7 +34,8 @@ public partial class ClientsPage : ContentPage
     // قائمة العملاء المعروضة حاليًا في الشاشة (تُضاف إليها الدفعات الجديدة عند النزول).
     private readonly ObservableCollection<Customer> _displayedCustomers = new();
 
-    // حالة التصفح والبحث والفلترة الحالية في الشاشة.
+    // حالة التصفح والبحث والفلترة ونوع الحساب الحالي في الشاشة.
+    private CustomerAccountType _currentAccountType = CustomerAccountType.Customer;
     private int _currentPage = PagingConstants.FirstPageNumber;
     private string _currentSearchQuery = string.Empty;
     private CustomerListFilter _currentFilter = CustomerListFilter.All;
@@ -85,11 +88,11 @@ public partial class ClientsPage : ContentPage
     {
         // نمرّر النصوص الابتدائية لكنترول الرأس وكنترول البحث.
         HeaderControl.Load(PageTitle, "جاري التحميل...");
-        CustomerSearchControl.Load(SearchPlaceholder);
+        CustomerSearchControl.Load(CustomersSearchPlaceholder);
 
         // نرسم أيقونة زر الإضافة وأيقونات شريط التنقل السفلي من قاموس Icons.xaml.
         AddCustomerIconPath.Data = IconGeometryHelper.GetGeometry("Icon_PersonAdd");
-        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Group");
+        ClientsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Ledger");
         TransactionsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SwapHoriz");
         SettingsTabIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Settings");
     }
@@ -125,11 +128,12 @@ public partial class ClientsPage : ContentPage
             // نجلب عدد العملاء والدفعة الأولى بالتوازي على خيط خلفي لعدم تعطيل خيط الواجهة.
             int version = ++_reloadVersion;
             CustomerListFilter filter = _currentFilter;
+            CustomerAccountType accountType = _currentAccountType;
             string searchQuery = _currentSearchQuery;
 
-            Task<int> countTask = Task.Run(() => _customerService.GetActiveCountAsync());
+            Task<int> countTask = Task.Run(() => _customerService.GetActiveCountAsync(accountType));
             Task<List<Customer>> batchTask = Task.Run(() =>
-                _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize));
+                _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize, accountType));
 
             await Task.WhenAll(countTask, batchTask);
             if (version != _reloadVersion)
@@ -137,12 +141,12 @@ public partial class ClientsPage : ContentPage
                 return;
             }
 
-            HeaderControl.Load(PageTitle, $"{countTask.Result} عملاء مسجلين");
+            UpdateHeaderCountText(accountType, countTask.Result);
             ApplyFirstBatchSmart(batchTask.Result);
         }
         catch (Exception)
         {
-            await DisplayAlertAsync("تنبيه", "تعذّر تحميل بيانات العملاء. يرجى المحاولة مرة أخرى.", "حسناً");
+            await DisplayAlertAsync("تنبيه", $"تعذّر تحميل بيانات {AccountTypeLabels.RolePluralDefinite(_currentAccountType)}. يرجى المحاولة مرة أخرى.", "حسناً");
         }
     }
 
@@ -153,31 +157,88 @@ public partial class ClientsPage : ContentPage
     {
         try
         {
-            // نسأل طبقة المنطق عن العدد الإجمالي للعملاء المسجلين على خيط خلفي.
-            int totalCount = await Task.Run(() => _customerService.GetActiveCountAsync());
-
-            // نمرّر النص المنسّق إلى كنترول الرأس عبر Load.
-            HeaderControl.Load(PageTitle, $"{totalCount} عملاء مسجلين");
+            CustomerAccountType accountType = _currentAccountType;
+            int totalCount = await Task.Run(() => _customerService.GetActiveCountAsync(accountType));
+            UpdateHeaderCountText(accountType, totalCount);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"تعذّر تحديث عداد العملاء: {ex.Message}");
+            Debug.WriteLine($"تعذّر تحديث عداد الحسابات: {ex.Message}");
         }
     }
 
+    private void UpdateHeaderCountText(CustomerAccountType accountType, int count)
+    {
+        string suffix = accountType == CustomerAccountType.Supplier ? "موردين مسجلين" : "عملاء مسجلين";
+        HeaderControl.Load(PageTitle, $"{count} {suffix}");
+    }
+
+    private async void OnCustomersSegmentTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentAccountType == CustomerAccountType.Customer)
+        {
+            return;
+        }
+
+        await SwitchAccountTypeAsync(CustomerAccountType.Customer);
+    }
+
+    private async void OnSuppliersSegmentTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentAccountType == CustomerAccountType.Supplier)
+        {
+            return;
+        }
+
+        await SwitchAccountTypeAsync(CustomerAccountType.Supplier);
+    }
+
+    private async Task SwitchAccountTypeAsync(CustomerAccountType accountType)
+    {
+        _currentAccountType = accountType;
+        _currentSearchQuery = string.Empty;
+        _currentFilter = CustomerListFilter.All;
+
+        bool isSupplier = accountType == CustomerAccountType.Supplier;
+        Color activeBg = GetColorResource("BrandNavy");
+        Color activeText = Colors.White;
+        Color inactiveText = GetColorResource("LightOnSurface");
+
+        CustomersSegmentButton.BackgroundColor = isSupplier ? Colors.Transparent : activeBg;
+        CustomersSegmentLabel.TextColor = isSupplier ? inactiveText : activeText;
+
+        SuppliersSegmentButton.BackgroundColor = isSupplier ? activeBg : Colors.Transparent;
+        SuppliersSegmentLabel.TextColor = isSupplier ? activeText : inactiveText;
+
+        CustomerSearchControl.ClearSilently();
+        CustomerSearchControl.Load(isSupplier ? SuppliersSearchPlaceholder : CustomersSearchPlaceholder);
+        HighestDebtFilterLabel.Text = isSupplier ? "الأعلى مستحقات" : "الأعلى ديناً";
+        HighestCreditFilterLabel.Text = isSupplier ? "عليه فلوس" : "له فلوس";
+        EmptyTitleLabel.Text = isSupplier ? "لا يوجد موردون لعرضهم حاليًا" : "لا يوجد عملاء لعرضهم حاليًا";
+        EmptySubtitleLabel.Text = isSupplier ? "اضغط على زر الإضافة بالأسفل لتسجيل أول مورد" : "اضغط على زر الإضافة بالأسفل لتسجيل أول عميل";
+
+        UpdateFilterChipsStyle();
+        await SafeUiHelper.RunSafeAsync(async () =>
+        {
+            await RefreshHeaderCountAsync();
+            await ReloadCustomersAsync();
+        }, nameof(SwitchAccountTypeAsync));
+    }
+
     /// <summary>
-    /// يعيد تحميل الدفعة الأولى (20 عميلًا) على خيط خلفي ويحدّث القائمة بذكاء بدون هدم البطاقات غير المتغيرة.
+    /// يعيد تحميل الدفعة الأولى (20 سجلًا) على خيط خلفي ويحدّث القائمة بذكاء بدون هدم البطاقات غير المتغيرة.
     /// </summary>
     private async Task ReloadCustomersAsync()
     {
         int version = ++_reloadVersion;
         CustomerListFilter filter = _currentFilter;
+        CustomerAccountType accountType = _currentAccountType;
         string searchQuery = _currentSearchQuery;
 
         try
         {
             List<Customer> firstBatch = await Task.Run(() =>
-                _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize));
+                _customerService.GetFilteredAsync(filter, searchQuery, PagingConstants.FirstPageNumber, PagingConstants.DefaultPageSize, accountType));
 
             if (version != _reloadVersion)
             {
@@ -188,8 +249,8 @@ public partial class ClientsPage : ContentPage
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"تعذّر إعادة تحميل قائمة العملاء: {ex.Message}");
-            await DisplayAlertAsync("تنبيه", "تعذّر تحديث قائمة العملاء. يرجى المحاولة مرة أخرى.", "حسناً");
+            Debug.WriteLine($"تعذّر إعادة تحميل قائمة الحسابات: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", $"تعذّر تحديث قائمة {AccountTypeLabels.RolePluralDefinite(accountType)}. يرجى المحاولة مرة أخرى.", "حسناً");
         }
     }
 
@@ -258,17 +319,19 @@ public partial class ClientsPage : ContentPage
         _isLoading = true;
         int version = _reloadVersion;
         CustomerListFilter filter = _currentFilter;
+        CustomerAccountType accountType = _currentAccountType;
         string searchQuery = _currentSearchQuery;
         int pageToLoad = _currentPage;
 
         try
         {
-            // نطلب الدفعة الحالية (20 عميلًا) على خيط خلفي لتبقى الواجهة سلسة أثناء التمرير.
+            // نطلب الدفعة الحالية (20 سجلًا) على خيط خلفي لتبقى الواجهة سلسة أثناء التمرير.
             List<Customer> batch = await Task.Run(() => _customerService.GetFilteredAsync(
                 filter,
                 searchQuery,
                 pageToLoad,
-                PagingConstants.DefaultPageSize));
+                PagingConstants.DefaultPageSize,
+                accountType));
 
             if (version != _reloadVersion)
             {
@@ -402,10 +465,10 @@ public partial class ClientsPage : ContentPage
 
     private void OnAddCustomerTapped(object? sender, TappedEventArgs e)
     {
-        // نظهر كنترول إضافة وتعديل العميل في وضع الإضافة ونمرّر له خدمة العملاء.
+        // نظهر كنترول الإضافة والتعديل في وضع الإضافة حسب التبويب النشط (عميل أو مورد).
         AddEditCustomerControl overlay = EnsureAddEditCustomerOverlay();
         overlay.IsVisible = true;
-        overlay.Load(_customerService);
+        overlay.Load(_customerService, customerToEdit: null, accountType: _currentAccountType);
     }
 
     /// <summary>
@@ -465,7 +528,7 @@ public partial class ClientsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(customer.Phone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(customer.AccountType), "حسناً");
             return;
         }
 
@@ -493,7 +556,7 @@ public partial class ClientsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(customer.Phone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(customer.AccountType), "حسناً");
             return;
         }
 
@@ -501,7 +564,7 @@ public partial class ClientsPage : ContentPage
         {
             // نبني الرسالة من قالب الإعدادات المحفوظ مع اسم المتجر الحقيقي.
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
-            string message = _messageTemplateService.FormatCustomerMessage(MessageTemplateStore.GetCustomerTemplate(), customer, storeName);
+            string message = _messageTemplateService.FormatCustomerMessage(MessageTemplateStore.GetCustomerTemplate(customer.AccountType), customer, storeName);
             string whatsappMessage = _messageTemplateService.AppendWhatsAppSignature(message);
             string internationalPhone = FormatPhoneForWhatsApp(customer.Phone);
             string whatsappUrl = $"https://wa.me/{internationalPhone}?text={Uri.EscapeDataString(whatsappMessage)}";
@@ -520,14 +583,14 @@ public partial class ClientsPage : ContentPage
     {
         if (string.IsNullOrWhiteSpace(customer.Phone))
         {
-            await DisplayAlertAsync("تنبيه", "لا يوجد رقم هاتف مسجل لهذا العميل.", "حسناً");
+            await DisplayAlertAsync("تنبيه", AccountTypeLabels.NoPhoneAlert(customer.AccountType), "حسناً");
             return;
         }
 
         try
         {
             string storeName = await _storeService.GetStoreNameOrDefaultAsync();
-            string message = _messageTemplateService.FormatCustomerMessage(MessageTemplateStore.GetCustomerTemplate(), customer, storeName);
+            string message = _messageTemplateService.FormatCustomerMessage(MessageTemplateStore.GetCustomerTemplate(customer.AccountType), customer, storeName);
             if (Sms.Default.IsComposeSupported)
             {
                 await Sms.Default.ComposeAsync(new SmsMessage(message, customer.Phone));
@@ -554,7 +617,7 @@ public partial class ClientsPage : ContentPage
 
         AddEditCustomerControl overlay = EnsureAddEditCustomerOverlay();
         overlay.IsVisible = true;
-        overlay.Load(_customerService, customer);
+        overlay.Load(_customerService, customer, customer.AccountType);
     }
 
     /// <summary>
@@ -570,9 +633,10 @@ public partial class ClientsPage : ContentPage
         _isDeleting = true;
         try
         {
+            string roleDefinite = AccountTypeLabels.RoleDefinite(customer.AccountType);
             bool confirmed = await DisplayAlertAsync(
                 "تأكيد الحذف",
-                $"هل أنت متأكد من حذف العميل «{customer.Name}» مع جميع فواتيره وسنداته؟",
+                $"هل أنت متأكد من حذف {roleDefinite} «{customer.Name}» مع جميع فواتيره وسنداته؟",
                 "حذف",
                 "إلغاء");
 
@@ -592,8 +656,8 @@ public partial class ClientsPage : ContentPage
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"تعذّر حذف العميل: {ex.Message}");
-            await DisplayAlertAsync("تنبيه", "تعذّر حذف العميل. يرجى المحاولة مرة أخرى.", "حسناً");
+            Debug.WriteLine($"تعذّر حذف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", $"تعذّر حذف {AccountTypeLabels.RoleDefinite(customer.AccountType)}. يرجى المحاولة مرة أخرى.", "حسناً");
         }
         finally
         {
@@ -704,8 +768,8 @@ public partial class ClientsPage : ContentPage
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"تعذّر فتح شاشة كشف حساب العميل: {ex.Message}");
-            await DisplayAlertAsync("تنبيه", "تعذّر فتح كشف حساب العميل. يرجى المحاولة مرة أخرى.", "حسناً");
+            Debug.WriteLine($"تعذّر فتح شاشة كشف الحساب: {ex.Message}");
+            await DisplayAlertAsync("تنبيه", $"تعذّر فتح كشف حساب {AccountTypeLabels.RoleDefinite(customer.AccountType)}. يرجى المحاولة مرة أخرى.", "حسناً");
         }
         finally
         {
@@ -768,6 +832,7 @@ public partial class ClientsPage : ContentPage
 
         _currentFilter = filter;
         _currentSearchQuery = string.Empty;
+        CustomerSearchControl.ClearSilently();
         UpdateFilterChipsStyle();
         await ReloadCustomersAsync();
     }

@@ -109,7 +109,8 @@
                                        TextColor="{StaticResource LightPrimary}"
                                        HorizontalTextAlignment="Center" />
 
-                                <Label Text="أدخل بيانات العميل لفتح حساب له"
+                                <Label x:Name="HeroSubtitleLabel"
+                                       Text="أدخل بيانات العميل لفتح حساب له"
                                        FontFamily="CairoRegular"
                                        FontSize="12"
                                        TextColor="{StaticResource LightOnSurfaceVariant}"
@@ -133,7 +134,8 @@
                                                   Fill="{StaticResource LightOnSurfaceVariant}"
                                                   Aspect="Uniform"
                                                   VerticalOptions="Center" />
-                                            <Label Text="اسم العميل"
+                                            <Label x:Name="NameFieldLabel"
+                                                   Text="اسم العميل"
                                                    FontFamily="CairoBold"
                                                    FontSize="13"
                                                    TextColor="{StaticResource LightOnSurface}" />
@@ -171,7 +173,8 @@
                                                       Fill="{StaticResource LightOnSurfaceVariant}"
                                                       Aspect="Uniform"
                                                       VerticalOptions="Center" />
-                                                <Label Text="رقم العميل"
+                                                <Label x:Name="PhoneFieldLabel"
+                                                       Text="رقم العميل"
                                                        FontFamily="CairoBold"
                                                        FontSize="13"
                                                        TextColor="{StaticResource LightOnSurface}" />
@@ -185,30 +188,53 @@
                                                    VerticalOptions="Center" />
                                         </Grid>
 
-                                        <Border BackgroundColor="{StaticResource LightSurfaceContainer}"
-                                                Stroke="{StaticResource LightOutlineVariant}"
-                                                StrokeThickness="1"
-                                                StrokeShape="RoundRectangle 12"
-                                                HeightRequest="44"
-                                                Padding="12,0">
-                                            <Entry x:Name="PhoneEntry"
-                                                   HeightRequest="40"
-                                                   Keyboard="Telephone"
-                                                   FlowDirection="LeftToRight"
-                                                   HorizontalTextAlignment="Start"
-                                                   Placeholder="رقم جوال العميل"
-                                                   PlaceholderColor="{StaticResource LightOutline}"
-                                                   TextColor="{StaticResource LightOnSurface}"
-                                                   FontFamily="CairoSemiBold"
-                                                   FontSize="14"
-                                                   BackgroundColor="Transparent"
-                                                   ReturnType="Next"
-                                                   HorizontalOptions="Fill"
-                                                   VerticalOptions="Center"
-                                                   VerticalTextAlignment="Center"
-                                                   TextChanged="OnNumericEntryTextChanged"
-                                                   Completed="OnPhoneEntryCompleted" />
-                                        </Border>
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <Border Grid.Column="0"
+                                                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                                                    Stroke="{StaticResource LightOutlineVariant}"
+                                                    StrokeThickness="1"
+                                                    StrokeShape="RoundRectangle 12"
+                                                    HeightRequest="44"
+                                                    Padding="12,0">
+                                                <Entry x:Name="PhoneEntry"
+                                                       HeightRequest="40"
+                                                       Keyboard="Telephone"
+                                                       FlowDirection="LeftToRight"
+                                                       HorizontalTextAlignment="Start"
+                                                       Placeholder="رقم الجوال"
+                                                       PlaceholderColor="{StaticResource LightOutline}"
+                                                       TextColor="{StaticResource LightOnSurface}"
+                                                       FontFamily="CairoSemiBold"
+                                                       FontSize="14"
+                                                       BackgroundColor="Transparent"
+                                                       ReturnType="Next"
+                                                       HorizontalOptions="Fill"
+                                                       VerticalOptions="Center"
+                                                       VerticalTextAlignment="Center"
+                                                       TextChanged="OnNumericEntryTextChanged"
+                                                       Completed="OnPhoneEntryCompleted" />
+                                            </Border>
+
+                                            <!-- زر اختيار الرقم مباشرة من جهات الاتصال في الجوال -->
+                                            <Border x:Name="PickContactButton"
+                                                    Grid.Column="1"
+                                                    WidthRequest="44"
+                                                    HeightRequest="44"
+                                                    BackgroundColor="{StaticResource BrandNavy}"
+                                                    StrokeThickness="0"
+                                                    StrokeShape="RoundRectangle 12">
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Tapped="OnPickContactTapped" />
+                                                </Border.GestureRecognizers>
+                                                <Path x:Name="PickContactIconPath"
+                                                      WidthRequest="20"
+                                                      HeightRequest="20"
+                                                      Fill="{StaticResource White}"
+                                                      Aspect="Uniform"
+                                                      HorizontalOptions="Center"
+                                                      VerticalOptions="Center" />
+                                            </Border>
+                                        </Grid>
 
                                         <Label Text="أدخل رقم الجوال من 9 أرقام بدون صفر البداية"
                                                FontFamily="CairoRegular"

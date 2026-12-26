@@ -1,7 +1,9 @@
+using System.Globalization;
 using DebtAman.Data.Models;
 using DebtAman.Data.Repositories;
 using DebtAman.Logic.Constants;
 using DebtAman.Logic.Helpers;
+using DebtAman.Logic.Models;
 
 namespace DebtAman.Logic.Services;
 
@@ -64,13 +66,15 @@ public class TransactionService
     public async Task<int> GetTotalCountAsync(
         TransactionFilter filter = TransactionFilter.All,
         string? searchText = null,
-        string? customerId = null)
+        string? customerId = null,
+        CustomerAccountType? accountType = null)
     {
         var query = new TransactionQuery
         {
             Filter = filter,
             SearchText = searchText,
-            CustomerId = customerId
+            CustomerId = customerId,
+            AccountType = accountType
         };
 
         return await GetTotalCountAsync(query);
@@ -103,6 +107,92 @@ public class TransactionService
         return (openInvoices, openPayments, balance);
     }
 
+    /// <summary>
+    /// يحدّد تلقائيًا نطاق الحركات «من آخر إقفال» (آخر لحظة وصل فيها الرصيد التراكمي إلى 0 بالضبط).
+    /// - إذا لم يتصفّر الحساب من قبل: يعيد النطاق من أول حركة إلى آخر حركة.
+    /// - إذا كان الحساب مسدّدًا حاليًا (الرصيد = 0): يعيد آخر دورة حساب كاملة (من الإقفال السابق حتى الإقفال الحالي).
+    /// - إذا دفع زيادة فصار له رصيد دائن (سالب) دون المرور بالصفر: يبدأ من آخر تصفير حقيقي (= 0) لضمان تطابق الرصيد 100%.
+    /// </summary>
+    public async Task<CustomerClosureRange?> GetLastClosureRangeAsync(string customerId)
+    {
+        if (string.IsNullOrWhiteSpace(customerId))
+        {
+            throw new ArgumentException("معرّف العميل مطلوب.", nameof(customerId));
+        }
+
+        var timeline = await _transactionRepository.GetCustomerChronologicalTimelineAsync(customerId.Trim());
+        if (timeline.Count == 0)
+        {
+            return null;
+        }
+
+        var zeroIndices = new List<int>();
+        decimal runningBalance = 0m;
+
+        for (int i = 0; i < timeline.Count; i++)
+        {
+            runningBalance += timeline[i].TypeCode == 0 ? timeline[i].Amount : -timeline[i].Amount;
+            if (runningBalance == 0m)
+            {
+                zeroIndices.Add(i);
+            }
+        }
+
+        bool isCurrentlySettled = zeroIndices.Count > 0 && zeroIndices[^1] == timeline.Count - 1;
+        int closureIndex;
+
+        if (zeroIndices.Count == 0)
+        {
+            closureIndex = -1;
+        }
+        else if (isCurrentlySettled)
+        {
+            closureIndex = zeroIndices.Count >= 2 ? zeroIndices[^2] : -1;
+        }
+        else
+        {
+            closureIndex = zeroIndices[^1];
+        }
+
+        int startIndex = closureIndex + 1;
+        DateTime fromDate = ParseIssueDateOrToday(timeline[startIndex].IssueDate);
+        DateTime toDate = ParseIssueDateOrToday(timeline[^1].IssueDate);
+
+        if (closureIndex >= 0)
+        {
+            var boundary = timeline[closureIndex];
+            return new CustomerClosureRange(
+                FromDate: fromDate,
+                ToDate: toDate,
+                AfterIssueDate: boundary.IssueDate,
+                AfterTypeCode: boundary.TypeCode,
+                AfterNumber: boundary.Number,
+                AfterId: boundary.Id,
+                HasPreviousClosure: true,
+                IsCurrentlySettled: isCurrentlySettled);
+        }
+
+        return new CustomerClosureRange(
+            FromDate: fromDate,
+            ToDate: toDate,
+            AfterIssueDate: null,
+            AfterTypeCode: null,
+            AfterNumber: null,
+            AfterId: null,
+            HasPreviousClosure: false,
+            IsCurrentlySettled: isCurrentlySettled);
+    }
+
+    private static DateTime ParseIssueDateOrToday(string issueDate)
+    {
+        if (DateTime.TryParse(issueDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed))
+        {
+            return parsed.Date;
+        }
+
+        return DateTime.Today;
+    }
+
     private static TransactionQuery NormalizeQuery(TransactionQuery query)
     {
         return new TransactionQuery
@@ -110,8 +200,13 @@ public class TransactionService
             Filter = query.Filter,
             SearchText = NormalizeSearchText(query.SearchText),
             CustomerId = string.IsNullOrWhiteSpace(query.CustomerId) ? null : query.CustomerId.Trim(),
+            AccountType = query.AccountType,
             FromDate = query.FromDate,
             ToDate = query.ToDate,
+            AfterIssueDate = string.IsNullOrWhiteSpace(query.AfterIssueDate) ? null : query.AfterIssueDate.Trim(),
+            AfterTypeCode = query.AfterTypeCode,
+            AfterNumber = query.AfterNumber,
+            AfterId = string.IsNullOrWhiteSpace(query.AfterId) ? null : query.AfterId.Trim(),
             UnpaidInvoicesOnly = query.UnpaidInvoicesOnly,
             PageNumber = query.PageNumber,
             PageSize = query.PageSize

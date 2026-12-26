@@ -20,8 +20,19 @@ public class TransactionQuery
     /// <summary>تاريخ النهاية للفلترة (اختياري؛ يشمل الحركات حتى نهاية هذا اليوم).</summary>
     public DateTime? ToDate { get; set; }
 
+    /// <summary>
+    /// حدّ دقيق لآخر حركة إقفال (عند فلتر «من آخر إقفال») لضمان الدقة 100% حتى لو وقع الإقفال وفتح الحساب في نفس اليوم أو نفس الثانية.
+    /// </summary>
+    public string? AfterIssueDate { get; set; }
+    public int? AfterTypeCode { get; set; }
+    public int? AfterNumber { get; set; }
+    public string? AfterId { get; set; }
+
     /// <summary>إذا كانت true تُعرض الفواتير غير المسدّدة بالكامل فقط لهذا العميل.</summary>
     public bool UnpaidInvoicesOnly { get; set; }
+
+    /// <summary>تصفية الحركات حسب نوع الحساب: null = الكل، Customer = العملاء فقط، Supplier = الموردين فقط.</summary>
+    public CustomerAccountType? AccountType { get; set; }
 
     /// <summary>رقم الصفحة المطلوبة (يبدأ من 1).</summary>
     public int PageNumber { get; set; } = 1;

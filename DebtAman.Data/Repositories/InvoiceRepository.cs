@@ -1,3 +1,4 @@
+using System.Globalization;
 using DebtAman.Data.Database;
 using DebtAman.Data.Models;
 using Microsoft.Data.Sqlite;
@@ -137,10 +138,45 @@ public class InvoiceRepository
         ORDER BY it.rowid ASC;
         """;
 
+    // استعلام الإكمال التلقائي لأسماء المنتجات المطابقة لبداية النص مع جلب آخر سعر مسجل لكل منتج.
+    private const string SearchItemSuggestionsSql = """
+        SELECT
+            it."ItemName",
+            (SELECT latest."UnitPrice"
+             FROM "InvoiceItems" latest
+             WHERE latest."IsDeleted" = 0 AND latest."ItemName" = it."ItemName"
+             ORDER BY latest.rowid DESC
+             LIMIT 1) AS "LastUnitPrice"
+        FROM "InvoiceItems" it
+        WHERE it."IsDeleted" = 0
+          AND it."ItemName" LIKE @prefixPattern
+        GROUP BY it."ItemName"
+        ORDER BY COUNT(*) DESC, MAX(it.rowid) DESC
+        LIMIT @limit;
+        """;
+
     // استعلام الحذف الناعم لتوزيعات السداد المرتبطة بهذه الفاتورة.
     private const string SoftDeleteInvoiceAllocationsSql = """
         UPDATE "PaymentAllocations"
         SET "IsDeleted" = 1
+        WHERE "InvoiceId" = @invoiceId AND "IsDeleted" = 0;
+        """;
+
+    // استعلامات تعديل الفاتورة وأصنافها مع التحقق من تغيّر المبلغ أو التاريخ لإعادة توزيع FIFO.
+    private const string SelectInvoiceHeaderForUpdateSql = """
+        SELECT "CustomerId", "Total", "IssueDate"
+        FROM "Invoices"
+        WHERE "id" = @invoiceId AND "IsDeleted" = 0;
+        """;
+
+    private const string UpdateInvoiceSql = """
+        UPDATE "Invoices"
+        SET "Total" = @total, "Notes" = @notes, "IsDetailed" = @isDetailed, "IssueDate" = @issueDate
+        WHERE "id" = @invoiceId AND "IsDeleted" = 0;
+        """;
+
+    private const string DeleteActiveInvoiceItemsSql = """
+        DELETE FROM "InvoiceItems"
         WHERE "InvoiceId" = @invoiceId AND "IsDeleted" = 0;
         """;
 
@@ -202,6 +238,29 @@ public class InvoiceRepository
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// يبحث عن أشهر وأحدث أسماء الأصناف المطابقة لبداية النص مع آخر سعر مسجل لكل صنف (للسرعة أثناء كتابة الفاتورة التفصيلية).
+    /// </summary>
+    public async Task<List<(string ItemName, decimal LastUnitPrice)>> SearchItemSuggestionsAsync(string prefix, int limit = 6)
+    {
+        var suggestions = new List<(string, decimal)>();
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = SearchItemSuggestionsSql;
+        command.Parameters.AddWithValue("@prefixPattern", $"{prefix}%");
+        command.Parameters.AddWithValue("@limit", limit);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            string itemName = reader.GetString(0);
+            decimal lastUnitPrice = reader.IsDBNull(1) ? 0m : Convert.ToDecimal(reader.GetInt64(1));
+            suggestions.Add((itemName, lastUnitPrice));
+        }
+
+        return suggestions;
     }
 
     /// <summary>
@@ -432,6 +491,90 @@ public class InvoiceRepository
 
         // نرجع قائمة الأصناف.
         return items;
+    }
+
+    /// <summary>
+    /// يعدّل الفاتورة (سريعة أو تفصيلية) وأصنافها داخل معاملة فورية واحدة، ويعيد توزيع FIFO
+    /// للعميل فقط إذا تغيّر إجمالي الفاتورة أو تاريخها.
+    /// </summary>
+    public async Task<bool> UpdateAsync(Invoice invoice)
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+
+        (string CustomerId, long OldTotal, string OldIssueDate)? header =
+            await GetInvoiceHeaderForUpdateAsync(transaction, invoice.Id);
+        if (header is null)
+        {
+            return false;
+        }
+
+        string customerId = header.Value.CustomerId;
+        long oldTotal = header.Value.OldTotal;
+        string oldIssueDate = header.Value.OldIssueDate;
+        long newTotal = Convert.ToInt64(invoice.Total);
+        string effectiveIssueDate = string.IsNullOrWhiteSpace(invoice.IssueDate) ? oldIssueDate : invoice.IssueDate;
+
+        await using (var updateCmd = connection.CreateCommand())
+        {
+            updateCmd.Transaction = transaction;
+            updateCmd.CommandText = UpdateInvoiceSql;
+            updateCmd.Parameters.AddWithValue("@total", newTotal);
+            updateCmd.Parameters.AddWithValue("@notes", (object?)invoice.Notes ?? DBNull.Value);
+            updateCmd.Parameters.AddWithValue("@isDetailed", invoice.IsDetailed ? 1 : 0);
+            updateCmd.Parameters.AddWithValue("@issueDate", effectiveIssueDate);
+            updateCmd.Parameters.AddWithValue("@invoiceId", invoice.Id);
+            await updateCmd.ExecuteNonQueryAsync();
+        }
+
+        await using (var deleteItemsCmd = connection.CreateCommand())
+        {
+            deleteItemsCmd.Transaction = transaction;
+            deleteItemsCmd.CommandText = DeleteActiveInvoiceItemsSql;
+            deleteItemsCmd.Parameters.AddWithValue("@invoiceId", invoice.Id);
+            await deleteItemsCmd.ExecuteNonQueryAsync();
+        }
+
+        if (invoice.IsDetailed && invoice.Items is not null)
+        {
+            foreach (InvoiceItem item in invoice.Items)
+            {
+                await InsertInvoiceItemAsync(transaction, item);
+            }
+        }
+
+        bool needsReallocation = newTotal != oldTotal ||
+            !string.Equals(effectiveIssueDate, oldIssueDate, StringComparison.Ordinal);
+        if (needsReallocation)
+        {
+            await PaymentAllocationReallocator.ResetAndReallocateCustomerAsync(transaction, customerId);
+        }
+
+        await TouchCustomerUpdatedAtAsync(
+            transaction,
+            customerId,
+            DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+
+        await transaction.CommitAsync();
+        return true;
+    }
+
+    private static async Task<(string CustomerId, long OldTotal, string OldIssueDate)?> GetInvoiceHeaderForUpdateAsync(
+        SqliteTransaction transaction,
+        string invoiceId)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = SelectInvoiceHeaderForUpdateSql;
+        command.Parameters.AddWithValue("@invoiceId", invoiceId);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return (reader.GetString(0), reader.GetInt64(1), reader.GetString(2));
     }
 
     /// <summary>

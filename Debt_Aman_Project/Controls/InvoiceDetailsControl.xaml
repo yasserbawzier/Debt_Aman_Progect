@@ -143,7 +143,8 @@
                                               Fill="{StaticResource ErrorRed}"
                                               Aspect="Uniform"
                                               VerticalOptions="Center" />
-                                        <Label Text="اسم العميل"
+                                        <Label x:Name="AccountNameFieldLabel"
+                                               Text="اسم العميل"
                                                FontFamily="CairoRegular"
                                                FontSize="12"
                                                TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -204,7 +205,8 @@
                                                   Fill="{StaticResource LightOnSurfaceVariant}"
                                                   Aspect="Uniform"
                                                   VerticalOptions="Center" />
-                                            <Label Text="رقم العميل"
+                                            <Label x:Name="AccountPhoneFieldLabel"
+                                                   Text="رقم العميل"
                                                    FontFamily="CairoRegular"
                                                    FontSize="12"
                                                    TextColor="{StaticResource LightOnSurfaceVariant}" />
@@ -363,29 +365,55 @@
                                 </Border>
                             </Grid>
 
-                            <!-- زر الحذف -->
-                            <Border BackgroundColor="{StaticResource ErrorRedContainer}"
-                                    Stroke="{StaticResource ErrorRed}"
-                                    StrokeThickness="1"
-                                    StrokeShape="RoundRectangle 14"
-                                    HeightRequest="44">
-                                <Border.GestureRecognizers>
-                                    <TapGestureRecognizer Tapped="OnDeleteTapped" />
-                                </Border.GestureRecognizers>
-                                <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
-                                    <Path x:Name="DeleteIconPath"
-                                          WidthRequest="16"
-                                          HeightRequest="16"
-                                          Fill="{StaticResource ErrorRed}"
-                                          Aspect="Uniform"
-                                          VerticalOptions="Center" />
-                                    <Label Text="حذف"
-                                           FontFamily="CairoBold"
-                                           FontSize="13"
-                                           TextColor="{StaticResource ErrorRed}"
-                                           VerticalOptions="Center" />
-                                </HorizontalStackLayout>
-                            </Border>
+                            <!-- زرا التعديل والحذف -->
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                <Border Grid.Column="0"
+                                        BackgroundColor="{StaticResource BrandNavy}"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 14"
+                                        HeightRequest="44">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnEditTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="EditIconPath"
+                                              WidthRequest="15"
+                                              HeightRequest="15"
+                                              Fill="{StaticResource White}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label Text="تعديل"
+                                               FontFamily="CairoBold"
+                                               FontSize="13"
+                                               TextColor="{StaticResource White}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+
+                                <Border Grid.Column="1"
+                                        BackgroundColor="{StaticResource ErrorRedContainer}"
+                                        Stroke="{StaticResource ErrorRed}"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 14"
+                                        HeightRequest="44">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnDeleteTapped" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Path x:Name="DeleteIconPath"
+                                              WidthRequest="16"
+                                              HeightRequest="16"
+                                              Fill="{StaticResource ErrorRed}"
+                                              Aspect="Uniform"
+                                              VerticalOptions="Center" />
+                                        <Label Text="حذف"
+                                               FontFamily="CairoBold"
+                                               FontSize="13"
+                                               TextColor="{StaticResource ErrorRed}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </Grid>
 
                         </VerticalStackLayout>
                     </ScrollView>

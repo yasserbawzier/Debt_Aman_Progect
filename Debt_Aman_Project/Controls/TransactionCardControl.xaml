@@ -17,20 +17,30 @@
 
         <VerticalStackLayout Spacing="10">
 
-            <!-- الصف العلوي: رقم الحركة (#INV أو #RC) يمينًا، والتاريخ يسارًا -->
+            <!-- الصف العلوي: رقم الحركة (#INV أو #RC) + شارة التصنيف (عميل/مورد) يمينًا، والتاريخ يسارًا -->
             <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
-                <Border x:Name="CodeBadgeBorder"
-                        Grid.Column="0"
-                        StrokeThickness="0"
-                        StrokeShape="RoundRectangle 8"
-                        Padding="10,3"
-                        HorizontalOptions="Start"
-                        VerticalOptions="Center">
-                    <Label x:Name="CodeBadgeLabel"
-                           FlowDirection="LeftToRight"
-                           FontFamily="CairoBold"
-                           FontSize="12" />
-                </Border>
+                <HorizontalStackLayout Grid.Column="0" Spacing="6" VerticalOptions="Center">
+                    <Border x:Name="CodeBadgeBorder"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 8"
+                            Padding="10,3"
+                            VerticalOptions="Center">
+                        <Label x:Name="CodeBadgeLabel"
+                               FlowDirection="LeftToRight"
+                               FontFamily="CairoBold"
+                               FontSize="12" />
+                    </Border>
+
+                    <Border x:Name="AccountTypeBadgeBorder"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 8"
+                            Padding="8,3"
+                            VerticalOptions="Center">
+                        <Label x:Name="AccountTypeBadgeLabel"
+                               FontFamily="CairoBold"
+                               FontSize="11" />
+                    </Border>
+                </HorizontalStackLayout>
 
                 <Label x:Name="DateLabel"
                        Grid.Column="1"

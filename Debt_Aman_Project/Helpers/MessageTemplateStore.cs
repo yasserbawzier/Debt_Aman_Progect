@@ -1,32 +1,48 @@
+using DebtAman.Data.Models;
 using DebtAman.Logic.Services;
 
 namespace Debt_Aman_Project.Helpers;
 
 /// <summary>
-/// أداة مساعدة لقراءة وحفظ قوالب الرسائل المخصصة في Preferences بمفاتيح موحّدة بين الإعدادات وبقية الصفحات.
+/// أداة مساعدة لقراءة وحفظ قوالب الرسائل المخصصة في Preferences بمفاتيح موحّدة بين الإعدادات وبقية الصفحات،
+/// مع فصل كامل بين قوالب العملاء وقوالب الموردين.
 /// </summary>
 public static class MessageTemplateStore
 {
-    /// <summary>
-    /// مفتاح حفظ قالب رسالة سند القبض.
-    /// </summary>
+    /// <summary>مفتاح حفظ قالب رسالة سند القبض للعملاء.</summary>
     public const string ReceiptTemplateKey = "template_receipt";
 
-    /// <summary>
-    /// مفتاح حفظ قالب رسالة الفاتورة.
-    /// </summary>
+    /// <summary>مفتاح حفظ قالب رسالة الفاتورة للعملاء.</summary>
     public const string InvoiceTemplateKey = "template_invoice";
 
-    /// <summary>
-    /// مفتاح حفظ قالب رسالة تفاصيل العميل.
-    /// </summary>
+    /// <summary>مفتاح حفظ قالب رسالة تفاصيل العميل.</summary>
     public const string CustomerTemplateKey = "template_customer";
 
+    /// <summary>مفتاح حفظ قالب رسالة سند السداد للموردين.</summary>
+    public const string SupplierReceiptTemplateKey = "template_supplier_receipt";
+
+    /// <summary>مفتاح حفظ قالب رسالة الفاتورة للموردين.</summary>
+    public const string SupplierInvoiceTemplateKey = "template_supplier_invoice";
+
+    /// <summary>مفتاح حفظ قالب رسالة تفاصيل المورد.</summary>
+    public const string SupplierCustomerTemplateKey = "template_supplier_customer";
+
+    /// <summary>مفتاح حفظ قالب ملخص كشف حساب العميل النصي.</summary>
+    public const string StatementTemplateKey = "template_statement";
+
+    /// <summary>مفتاح حفظ قالب ملخص كشف حساب المورد النصي.</summary>
+    public const string SupplierStatementTemplateKey = "template_supplier_statement";
+
     /// <summary>
-    /// يجلب قالب رسالة سند القبض المحفوظ (ويرقّي القالب القديم ذا السطر الواحد تلقائيًا إلى القالب المرتب).
+    /// يجلب قالب رسالة السند المحفوظ حسب نوع الحساب (عميل / مورد).
     /// </summary>
-    public static string GetReceiptTemplate()
+    public static string GetReceiptTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
+        if (accountType == CustomerAccountType.Supplier)
+        {
+            return Preferences.Default.Get(SupplierReceiptTemplateKey, MessageTemplateService.DefaultSupplierReceiptTemplate);
+        }
+
         return GetUpgradedTemplate(
             ReceiptTemplateKey,
             MessageTemplateService.DefaultReceiptTemplate,
@@ -34,10 +50,15 @@ public static class MessageTemplateStore
     }
 
     /// <summary>
-    /// يجلب قالب رسالة الفاتورة المحفوظ (ويرقّي القالب القديم ذا السطر الواحد تلقائيًا إلى القالب المرتب).
+    /// يجلب قالب رسالة الفاتورة المحفوظ حسب نوع الحساب (عميل / مورد).
     /// </summary>
-    public static string GetInvoiceTemplate()
+    public static string GetInvoiceTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
+        if (accountType == CustomerAccountType.Supplier)
+        {
+            return Preferences.Default.Get(SupplierInvoiceTemplateKey, MessageTemplateService.DefaultSupplierInvoiceTemplate);
+        }
+
         return GetUpgradedTemplate(
             InvoiceTemplateKey,
             MessageTemplateService.DefaultInvoiceTemplate,
@@ -45,14 +66,38 @@ public static class MessageTemplateStore
     }
 
     /// <summary>
-    /// يجلب قالب رسالة تفاصيل العميل المحفوظ (ويرقّي القالب القديم ذا السطر الواحد تلقائيًا إلى القالب المرتب).
+    /// يجلب قالب رسالة تفاصيل الحساب المحفوظ حسب نوع الحساب (عميل / مورد).
     /// </summary>
-    public static string GetCustomerTemplate()
+    public static string GetCustomerTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
+        if (accountType == CustomerAccountType.Supplier)
+        {
+            return Preferences.Default.Get(SupplierCustomerTemplateKey, MessageTemplateService.DefaultSupplierCustomerTemplate);
+        }
+
         return GetUpgradedTemplate(
             CustomerTemplateKey,
             MessageTemplateService.DefaultCustomerTemplate,
             MessageTemplateService.LegacySingleLineCustomerTemplate);
+    }
+
+    /// <summary>
+    /// يجلب قالب ملخص كشف الحساب النصي المحفوظ حسب نوع الحساب (عميل / مورد).
+    /// </summary>
+    public static string GetStatementTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
+    {
+        if (accountType == CustomerAccountType.Supplier)
+        {
+            return GetUpgradedTemplate(
+                SupplierStatementTemplateKey,
+                MessageTemplateService.DefaultSupplierStatementTemplate,
+                MessageTemplateService.LegacySupplierStatementTemplate);
+        }
+
+        return GetUpgradedTemplate(
+            StatementTemplateKey,
+            MessageTemplateService.DefaultCustomerStatementTemplate,
+            MessageTemplateService.LegacyCustomerStatementTemplate);
     }
 
     /// <summary>

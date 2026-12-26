@@ -1,3 +1,4 @@
+using System.Globalization;
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
 using DebtAman.Logic.Helpers;
@@ -14,6 +15,7 @@ public partial class AddPaymentBondControl : ContentView
     // خدمة سندات القبض من طبقة المنطق والعميل المختار حاليًا وحارس منع تكرار الحفظ.
     private PaymentBondService? _paymentBondService;
     private Customer? _customer;
+    private PaymentBond? _editingBond;
     private bool _isSaving;
     private const double BusyOpacity = 0.6;
 
@@ -49,8 +51,16 @@ public partial class AddPaymentBondControl : ContentView
     {
         _paymentBondService = paymentBondService;
         _customer = customer;
+        _editingBond = null;
         _isSaving = false;
         SaveButtonBorder.Opacity = 1;
+        bool isSupplier = AccountTypeLabels.IsSupplier(customer.AccountType);
+        TitleLabel.Text = isSupplier ? "إضافة سند سداد" : "إضافة سند قبض";
+        SubtitleLabel.Text = isSupplier ? "تسجيل دفعة مالية مسدّدة للمورد" : "تسجيل دفعة مالية مستلمة";
+        HeroTitleLabel.Text = isSupplier ? "سند سداد جديد" : "سند قبض جديد";
+        HeroSubtitleLabel.Text = isSupplier ? "سجّل المبلغ المسدّد وأضف بيانات السند" : "سجّل المبلغ المستلم وأضف بيانات السند";
+        AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        SaveButtonLabel.Text = "حفظ";
         CustomerNameLabel.Text = customer.Name;
 
         // نفرّغ الحقول ونخفي أي رسالة خطأ سابقة.
@@ -60,6 +70,32 @@ public partial class AddPaymentBondControl : ContentView
         ErrorLabel.IsVisible = false;
 
         // نضع مؤشر الكتابة تلقائيًا داخل حقل قيمة السند ونفتح لوحة المفاتيح فور ظهور النافذة المنبثقة.
+        KeyboardHelper.FocusWithKeyboard(AmountEntry);
+    }
+
+    /// <summary>
+    /// يجهّز النافذة لتعديل سند قبض حالي مع تعبئة مبلغه وملاحظاته.
+    /// </summary>
+    public void LoadForEdit(PaymentBondService paymentBondService, Customer customer, PaymentBond existingBond)
+    {
+        _paymentBondService = paymentBondService;
+        _customer = customer;
+        _editingBond = existingBond;
+        _isSaving = false;
+        SaveButtonBorder.Opacity = 1;
+        bool isSupplier = AccountTypeLabels.IsSupplier(customer.AccountType);
+        TitleLabel.Text = isSupplier ? $"تعديل سند سداد #RC-{existingBond.BondNumber}" : $"تعديل سند قبض #RC-{existingBond.BondNumber}";
+        SubtitleLabel.Text = "تعديل مبلغ وملاحظات السند";
+        HeroTitleLabel.Text = "تعديل السند";
+        HeroSubtitleLabel.Text = "عدّل مبلغ أو ملاحظات السند ثم احفظ التعديلات";
+        AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        SaveButtonLabel.Text = "حفظ التعديل";
+        CustomerNameLabel.Text = customer.Name;
+        AmountEntry.Text = Math.Round(existingBond.Amount, 0, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.InvariantCulture);
+        NotesEntry.Text = existingBond.Notes ?? string.Empty;
+        ErrorLabel.Text = string.Empty;
+        ErrorLabel.IsVisible = false;
+
         KeyboardHelper.FocusWithKeyboard(AmountEntry);
     }
 
@@ -78,7 +114,7 @@ public partial class AddPaymentBondControl : ContentView
 
         if (_paymentBondService is null || _customer is null)
         {
-            ShowError("تعذّر تجهيز بيانات العميل أو خدمة السندات.");
+            ShowError("تعذّر تجهيز بيانات الحساب أو خدمة السندات.");
             return false;
         }
 
@@ -93,6 +129,21 @@ public partial class AddPaymentBondControl : ContentView
         SaveButtonBorder.Opacity = BusyOpacity;
         try
         {
+            if (_editingBond is not null)
+            {
+                var editedBond = new PaymentBond
+                {
+                    Id = _editingBond.Id,
+                    BondNumber = _editingBond.BondNumber,
+                    CustomerId = _editingBond.CustomerId,
+                    IssueDate = _editingBond.IssueDate,
+                    Amount = amount,
+                    Notes = NotesEntry.Text
+                };
+
+                return await ExecuteSaveAsync(() => _paymentBondService!.UpdateAsync(editedBond));
+            }
+
             var bond = new PaymentBond
             {
                 CustomerId = _customer.Id,
@@ -100,7 +151,7 @@ public partial class AddPaymentBondControl : ContentView
                 Notes = NotesEntry.Text
             };
 
-            return await ExecuteSaveAsync(bond);
+            return await ExecuteSaveAsync(() => _paymentBondService!.AddAsync(bond));
         }
         finally
         {
@@ -110,13 +161,13 @@ public partial class AddPaymentBondControl : ContentView
     }
 
     /// <summary>
-    /// ينفّذ الحفظ عبر PaymentBondService ويعالج أي أخطاء ويطلق حدث Saved عند النجاح.
+    /// ينفّذ الحفظ أو التعديل عبر PaymentBondService ويعالج أي أخطاء ويطلق حدث Saved عند النجاح.
     /// </summary>
-    private async Task<bool> ExecuteSaveAsync(PaymentBond bond)
+    private async Task<bool> ExecuteSaveAsync(Func<Task<PaymentBond>> saveAction)
     {
         try
         {
-            PaymentBond savedBond = await _paymentBondService!.AddAsync(bond);
+            PaymentBond savedBond = await saveAction();
             KeyboardHelper.HideKeyboard(AmountEntry, NotesEntry);
             Saved?.Invoke(this, savedBond);
             return true;

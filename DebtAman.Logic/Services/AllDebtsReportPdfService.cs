@@ -58,28 +58,40 @@ public class AllDebtsReportPdfService
         string logoDataUri = BuildLogoDataUri(data.LogoBytes);
         string dateStamp = data.GeneratedAt.ToString("yyyyMMdd_HHmm");
 
-        var rawParts = new List<(bool IsCredit, int CustomerCount, int FromIndex, int ToIndex, AllDebtsReportData PartData, List<ReportPageSpec> Pages)>();
-        AppendIndependentSectionParts(rawParts, data, data.Debtors, isCreditSection: false, safeLimit);
-        AppendIndependentSectionParts(rawParts, data, data.Creditors, isCreditSection: true, safeLimit);
+        var rawParts = new List<(bool IsSupplier, int IndexInGroup, int GroupTotalParts, int AccountCount, int FromIndex, int ToIndex, AllDebtsReportData PartData, List<ReportPageSpec> Pages)>();
+
+        List<Customer> allCustomers = [.. data.Debtors, .. data.Creditors];
+        List<Customer> allSuppliers = [.. data.SupplierCreditors, .. data.SupplierDebtors];
+
+        AppendUnifiedGroupParts(rawParts, data, allCustomers, isSupplier: false, safeLimit);
+        AppendUnifiedGroupParts(rawParts, data, allSuppliers, isSupplier: true, safeLimit);
 
         var parts = new List<AllDebtsReportPart>(rawParts.Count);
         for (int i = 0; i < rawParts.Count; i++)
         {
             int partNumber = i + 1;
             var raw = rawParts[i];
-            string shortKind = raw.IsCredit ? "لهم فلوس" : "عليهم ديون";
-            string fileSlug = raw.IsCredit ? "لهم_فلوس" : "عليهم_ديون";
+            string groupLabel = raw.IsSupplier ? "أرصدة الموردين" : "أرصدة العملاء";
+            string unitLabel = raw.IsSupplier ? "مورد" : "عميل";
+            string fileSlug = raw.IsSupplier ? "أرصدة_الموردين" : "أرصدة_العملاء";
+            string displayTitle = raw.GroupTotalParts > 1
+                ? $"{raw.IndexInGroup} {groupLabel}"
+                : groupLabel;
+            string fileName = raw.GroupTotalParts > 1
+                ? $"{raw.IndexInGroup}_{fileSlug}_{dateStamp}.pdf"
+                : $"{fileSlug}_{dateStamp}.pdf";
 
             parts.Add(BuildPartFromPages(
                 raw.PartData,
                 raw.Pages,
                 partNumber,
                 rawParts.Count,
-                raw.IsCredit,
-                raw.CustomerCount,
-                displayTitle: $"{partNumber} {shortKind}",
-                subtitle: $"{raw.CustomerCount} عميل ({raw.FromIndex} – {raw.ToIndex})",
-                suggestedFileName: $"{partNumber}_{fileSlug}_{dateStamp}.pdf",
+                isCreditSection: false,
+                isSupplierSection: raw.IsSupplier,
+                raw.AccountCount,
+                displayTitle: displayTitle,
+                subtitle: $"{raw.AccountCount} {unitLabel} ({raw.FromIndex} – {raw.ToIndex})",
+                suggestedFileName: fileName,
                 styleBlock,
                 logoDataUri,
                 pagesPerBatch));
@@ -88,55 +100,65 @@ public class AllDebtsReportPdfService
         return parts;
     }
 
-    private static void AppendIndependentSectionParts(
-        List<(bool IsCredit, int CustomerCount, int FromIndex, int ToIndex, AllDebtsReportData PartData, List<ReportPageSpec> Pages)> rawParts,
+    private static void AppendUnifiedGroupParts(
+        List<(bool IsSupplier, int IndexInGroup, int GroupTotalParts, int AccountCount, int FromIndex, int ToIndex, AllDebtsReportData PartData, List<ReportPageSpec> Pages)> rawParts,
         AllDebtsReportData sourceData,
-        List<Customer> customers,
-        bool isCreditSection,
+        List<Customer> accounts,
+        bool isSupplier,
         int maxPerFile)
     {
-        if (customers.Count == 0)
+        if (accounts.Count == 0)
         {
             return;
         }
 
-        for (int start = 0; start < customers.Count; start += maxPerFile)
+        int groupTotalParts = (int)Math.Ceiling(accounts.Count / (double)maxPerFile);
+        int indexInGroup = 0;
+
+        for (int start = 0; start < accounts.Count; start += maxPerFile)
         {
-            int count = Math.Min(maxPerFile, customers.Count - start);
+            indexInGroup++;
+            int count = Math.Min(maxPerFile, accounts.Count - start);
             int fromIndex = start + 1;
             int toIndex = start + count;
-            List<Customer> slice = customers.GetRange(start, count);
-            decimal sliceTotal = isCreditSection
-                ? slice.Sum(c => Math.Abs(c.Balance))
-                : slice.Sum(c => c.Balance);
+            List<Customer> slice = accounts.GetRange(start, count);
+            List<Customer> positives = slice.Where(c => c.Balance > 0m).ToList();
+            List<Customer> negatives = slice.Where(c => c.Balance < 0m).ToList();
 
-            // ننشئ كائن بيانات مستقل لكل ملف حتى يعرض آخر صفحة إجمالي هذا الملف تحديدًا.
+            decimal positiveSum = positives.Sum(c => c.Balance);
+            decimal negativeSum = negatives.Sum(c => Math.Abs(c.Balance));
+
             var partData = new AllDebtsReportData
             {
                 StoreName = sourceData.StoreName,
                 StorePhone = sourceData.StorePhone,
                 GeneratedAt = sourceData.GeneratedAt,
-                Debtors = isCreditSection ? new List<Customer>() : slice,
-                TotalDebt = isCreditSection ? 0m : sliceTotal,
-                Creditors = isCreditSection ? slice : new List<Customer>(),
-                TotalCredit = isCreditSection ? sliceTotal : 0m,
+                Debtors = isSupplier ? new List<Customer>() : positives,
+                TotalDebt = isSupplier ? 0m : positiveSum,
+                Creditors = isSupplier ? new List<Customer>() : negatives,
+                TotalCredit = isSupplier ? 0m : negativeSum,
+                SupplierCreditors = isSupplier ? positives : new List<Customer>(),
+                TotalSupplierCredit = isSupplier ? positiveSum : 0m,
+                SupplierDebtors = isSupplier ? negatives : new List<Customer>(),
+                TotalSupplierDebt = isSupplier ? negativeSum : 0m,
                 LogoBytes = sourceData.LogoBytes
             };
 
-            // نُكمل الترقيم التسلسلي للعملاء عبر الملفات المتتالية (1–180 ثم 181–360 وهكذا).
             List<List<CustomerRow>> chunks = PaginateCustomers(slice, startingRowNumber: fromIndex);
             var pages = new List<ReportPageSpec>(chunks.Count);
 
             for (int i = 0; i < chunks.Count; i++)
             {
                 pages.Add(new ReportPageSpec(
-                    IsCreditSection: isCreditSection,
+                    IsCreditSection: false,
                     IsSectionFirstPage: i == 0,
                     IsSectionLastPage: i == chunks.Count - 1,
-                    Rows: chunks[i]));
+                    Rows: chunks[i],
+                    IsSupplier: isSupplier,
+                    IsUnifiedGroup: true));
             }
 
-            rawParts.Add((isCreditSection, slice.Count, fromIndex, toIndex, partData, pages));
+            rawParts.Add((isSupplier, indexInGroup, groupTotalParts, slice.Count, fromIndex, toIndex, partData, pages));
         }
     }
 
@@ -146,6 +168,7 @@ public class AllDebtsReportPdfService
         int partNumber,
         int totalParts,
         bool isCreditSection,
+        bool isSupplierSection,
         int customerCount,
         string displayTitle,
         string subtitle,
@@ -168,6 +191,7 @@ public class AllDebtsReportPdfService
             PartNumber = partNumber,
             TotalParts = totalParts,
             IsCreditSection = isCreditSection,
+            IsSupplierSection = isSupplierSection,
             CustomerCount = customerCount,
             DisplayTitle = displayTitle,
             Subtitle = subtitle,
@@ -273,7 +297,36 @@ public class AllDebtsReportPdfService
                     IsCreditSection: true,
                     IsSectionFirstPage: i == 0,
                     IsSectionLastPage: i == creditorChunks.Count - 1,
-                    Rows: creditorChunks[i]));
+                    Rows: creditorChunks[i],
+                    IsSupplier: false));
+            }
+        }
+
+        if (data.SupplierCreditors.Count > 0)
+        {
+            List<List<CustomerRow>> supCreditorChunks = PaginateCustomers(data.SupplierCreditors);
+            for (int i = 0; i < supCreditorChunks.Count; i++)
+            {
+                allPages.Add(new ReportPageSpec(
+                    IsCreditSection: false,
+                    IsSectionFirstPage: i == 0,
+                    IsSectionLastPage: i == supCreditorChunks.Count - 1,
+                    Rows: supCreditorChunks[i],
+                    IsSupplier: true));
+            }
+        }
+
+        if (data.SupplierDebtors.Count > 0)
+        {
+            List<List<CustomerRow>> supDebtorChunks = PaginateCustomers(data.SupplierDebtors);
+            for (int i = 0; i < supDebtorChunks.Count; i++)
+            {
+                allPages.Add(new ReportPageSpec(
+                    IsCreditSection: true,
+                    IsSectionFirstPage: i == 0,
+                    IsSectionLastPage: i == supDebtorChunks.Count - 1,
+                    Rows: supDebtorChunks[i],
+                    IsSupplier: true));
             }
         }
 
@@ -337,14 +390,35 @@ public class AllDebtsReportPdfService
 
         if (spec.IsSectionFirstPage)
         {
-            AppendSectionBanner(sb, data, spec.IsCreditSection, spec.RangeNote);
+            if (spec.IsUnifiedGroup)
+            {
+                AppendUnifiedGroupBanner(sb, data, spec.IsSupplier, spec.RangeNote);
+            }
+            else
+            {
+                AppendSectionBanner(sb, data, spec.IsCreditSection, spec.IsSupplier, spec.RangeNote);
+            }
         }
 
-        AppendCustomersTable(sb, spec.Rows, spec.IsCreditSection, spec.IsSectionFirstPage);
+        if (spec.IsUnifiedGroup)
+        {
+            AppendUnifiedAccountsTable(sb, spec.Rows, spec.IsSupplier, spec.IsSectionFirstPage);
+        }
+        else
+        {
+            AppendCustomersTable(sb, spec.Rows, spec.IsCreditSection, spec.IsSupplier, spec.IsSectionFirstPage);
+        }
 
         if (spec.IsSectionLastPage)
         {
-            AppendSectionSummaryCard(sb, data, spec.IsCreditSection);
+            if (spec.IsUnifiedGroup)
+            {
+                AppendUnifiedSummaryCard(sb, data, spec.IsSupplier);
+            }
+            else
+            {
+                AppendSectionSummaryCard(sb, data, spec.IsCreditSection, spec.IsSupplier);
+            }
         }
 
         sb.AppendLine("</div>");
@@ -389,21 +463,133 @@ public class AllDebtsReportPdfService
     /// <summary>
     /// يبني شريط العنوان وعنوان القائمة لكل قسم (العملاء المدينين أو العملاء الذين لهم فلوس).
     /// </summary>
-    private static void AppendSectionBanner(StringBuilder sb, AllDebtsReportData data, bool isCreditSection, string? rangeNote = null)
+    private static void AppendUnifiedGroupBanner(StringBuilder sb, AllDebtsReportData data, bool isSupplier, string? rangeNote)
     {
-        string bannerClass = isCreditSection ? "banner banner-credit" : "banner";
-        string bannerTitle = isCreditSection
-            ? "تقرير الأرصدة الدائنة — العملاء الذين لهم فلوس"
-            : "تقرير الديون الشامل — العملاء الذين عليهم ديون";
-        string baseSectionTitle = isCreditSection
-            ? $"قائمة العملاء الذين لهم فلوس ({data.Creditors.Count} عميل)"
-            : $"قائمة العملاء الذين عليهم ديون ({data.Debtors.Count} عميل)";
+        int totalCount = isSupplier
+            ? data.SupplierCreditors.Count + data.SupplierDebtors.Count
+            : data.Debtors.Count + data.Creditors.Count;
+        string bannerClass = isSupplier ? "banner banner-credit" : "banner";
+        string bannerTitle = isSupplier
+            ? "تقرير أرصدة الحسابات — قسم الموردين"
+            : "تقرير أرصدة الحسابات — قسم العملاء";
+        string unitLabel = isSupplier ? "مورد" : "عميل";
+        string baseSectionTitle = isSupplier
+            ? $"أرصدة الموردين ({totalCount} {unitLabel})"
+            : $"أرصدة العملاء ({totalCount} {unitLabel})";
         string sectionTitle = string.IsNullOrWhiteSpace(rangeNote)
             ? baseSectionTitle
             : $"{baseSectionTitle} — {rangeNote}";
-        string orderNote = isCreditSection
-            ? $"مرتبة من الأكثر رصيدًا دائنًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})"
-            : $"مرتبة من الأعلى دينًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})";
+
+        sb.AppendLine($"<div class=\"{bannerClass}\">");
+        sb.AppendLine($"  <div class=\"banner-title\">{bannerTitle}</div>");
+        sb.AppendLine($"  <div class=\"banner-date\">تاريخ الإصدار: {data.GeneratedAt:yyyy-MM-dd &bull; HH:mm}</div>");
+        sb.AppendLine("</div>");
+        sb.AppendLine("<div class=\"section-head\">");
+        sb.AppendLine($"  <div class=\"section-title\">{sectionTitle}</div>");
+        sb.AppendLine($"  <div class=\"currency-note\">جميع المبالغ بالريال اليمني ({CurrencySuffix})</div>");
+        sb.AppendLine("</div>");
+    }
+
+    private static void AppendUnifiedAccountsTable(StringBuilder sb, List<CustomerRow> rows, bool isSupplier, bool isFirstSectionPage)
+    {
+        string wrapClass = isFirstSectionPage ? "table-wrap" : "table-wrap cont-table";
+        string nameHeader = isSupplier ? "اسم المورد" : "اسم العميل";
+        string emptyText = isSupplier ? "لا يوجد موردون لديهم أرصدة حاليًا." : "لا يوجد عملاء لديهم أرصدة حاليًا.";
+
+        sb.AppendLine($"<div class=\"{wrapClass}\"><table>");
+        sb.AppendLine($"<thead><tr><th style=\"width:8%;\">م</th><th style=\"width:38%;\">{nameHeader}</th><th style=\"width:20%;\">رقم الهاتف</th><th style=\"width:14%;\">الحالة</th><th style=\"width:20%;\">المبلغ</th></tr></thead>");
+        sb.AppendLine("<tbody>");
+
+        if (rows.Count == 0)
+        {
+            sb.AppendLine($"<tr><td colspan=\"5\" class=\"empty-row\">{emptyText}</td></tr>");
+        }
+        else
+        {
+            foreach (CustomerRow row in rows)
+            {
+                string phoneText = string.IsNullOrWhiteSpace(row.Customer.Phone) ? "—" : Escape(row.Customer.Phone);
+                bool isPositive = row.Customer.Balance > 0m;
+                string statusText = isSupplier
+                    ? (isPositive ? "له فلوس" : "عليه فلوس")
+                    : (isPositive ? "عليه دين" : "له فلوس");
+                string amountClass = isPositive ? "amt-debt" : "amt-credit";
+                decimal displayAmount = Math.Abs(row.Customer.Balance);
+
+                sb.AppendLine("<tr>");
+                sb.AppendLine($"  <td>{row.Index}</td>");
+                sb.AppendLine($"  <td class=\"name-col\">{Escape(row.Customer.Name)}</td>");
+                sb.AppendLine($"  <td style=\"direction:ltr;\">{phoneText}</td>");
+                sb.AppendLine($"  <td class=\"{amountClass}\">{statusText}</td>");
+                sb.AppendLine($"  <td class=\"{amountClass}\">{displayAmount:N0} {CurrencySuffix}</td>");
+                sb.AppendLine("</tr>");
+            }
+        }
+
+        sb.AppendLine("</tbody></table></div>");
+    }
+
+    private static void AppendUnifiedSummaryCard(StringBuilder sb, AllDebtsReportData data, bool isSupplier)
+    {
+        sb.AppendLine("<div class=\"summary-wrap\"><div class=\"summary-card\">");
+        if (isSupplier)
+        {
+            decimal net = data.TotalSupplierCredit - data.TotalSupplierDebt;
+            string netClass = net >= 0m ? "sum-net-val" : "sum-net-val-credit";
+            string netLabel = net >= 0m ? "صافي للموردين" : "صافي لنا على الموردين";
+            sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">إجمالي مستحقات الموردين ({data.SupplierCreditors.Count})</span><span class=\"amt-debt\">{data.TotalSupplierCredit:N0} {CurrencySuffix}</span></div>");
+            sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">إجمالي ما على الموردين ({data.SupplierDebtors.Count})</span><span class=\"amt-credit\">{data.TotalSupplierDebt:N0} {CurrencySuffix}</span></div>");
+            sb.AppendLine("  <div class=\"sum-divider\"></div>");
+            sb.AppendLine($"  <div class=\"sum-net\"><span class=\"sum-net-label\">{netLabel}</span><span class=\"{netClass}\">{Math.Abs(net):N0} {CurrencySuffix}</span></div>");
+        }
+        else
+        {
+            decimal net = data.TotalDebt - data.TotalCredit;
+            string netClass = net >= 0m ? "sum-net-val" : "sum-net-val-credit";
+            string netLabel = net >= 0m ? "صافي ما على العملاء" : "صافي ما للعملاء";
+            sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">إجمالي ما على العملاء ({data.Debtors.Count})</span><span class=\"amt-debt\">{data.TotalDebt:N0} {CurrencySuffix}</span></div>");
+            sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">إجمالي ما للعملاء ({data.Creditors.Count})</span><span class=\"amt-credit\">{data.TotalCredit:N0} {CurrencySuffix}</span></div>");
+            sb.AppendLine("  <div class=\"sum-divider\"></div>");
+            sb.AppendLine($"  <div class=\"sum-net\"><span class=\"sum-net-label\">{netLabel}</span><span class=\"{netClass}\">{Math.Abs(net):N0} {CurrencySuffix}</span></div>");
+        }
+        sb.AppendLine("</div></div>");
+    }
+
+    private static void AppendSectionBanner(StringBuilder sb, AllDebtsReportData data, bool isCreditSection, bool isSupplier, string? rangeNote = null)
+    {
+        string bannerClass = isCreditSection ? "banner banner-credit" : "banner";
+        string bannerTitle;
+        string baseSectionTitle;
+        string orderNote;
+
+        if (isSupplier)
+        {
+            bannerTitle = isCreditSection
+                ? "تقرير أرصدة الحسابات — الموردين الذين عليهم فلوس"
+                : "تقرير أرصدة الحسابات — الموردين الذين لهم فلوس";
+            baseSectionTitle = isCreditSection
+                ? $"قائمة الموردين الذين عليهم فلوس ({data.SupplierDebtors.Count} مورد)"
+                : $"قائمة الموردين الذين لهم فلوس ({data.SupplierCreditors.Count} مورد)";
+            orderNote = isCreditSection
+                ? $"مرتبة من الأكثر رصيدًا عليهم لنا • جميع المبالغ بالريال اليمني ({CurrencySuffix})"
+                : $"مرتبة من الأعلى مستحقًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})";
+        }
+        else
+        {
+            bannerTitle = isCreditSection
+                ? "تقرير أرصدة الحسابات — العملاء الذين لهم فلوس"
+                : "تقرير أرصدة الحسابات — العملاء الذين عليهم ديون";
+            baseSectionTitle = isCreditSection
+                ? $"قائمة العملاء الذين لهم فلوس ({data.Creditors.Count} عميل)"
+                : $"قائمة العملاء الذين عليهم ديون ({data.Debtors.Count} عميل)";
+            orderNote = isCreditSection
+                ? $"مرتبة من الأكثر رصيدًا دائنًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})"
+                : $"مرتبة من الأعلى دينًا • جميع المبالغ بالريال اليمني ({CurrencySuffix})";
+        }
+
+        string sectionTitle = string.IsNullOrWhiteSpace(rangeNote)
+            ? baseSectionTitle
+            : $"{baseSectionTitle} — {rangeNote}";
 
         sb.AppendLine($"<div class=\"{bannerClass}\">");
         sb.AppendLine($"  <div class=\"banner-title\">{bannerTitle}</div>");
@@ -416,17 +602,22 @@ public class AllDebtsReportPdfService
     }
 
     /// <summary>
-    /// يبني جدول العملاء للصفحة الحالية مع تكرار رأس الأعمدة وتلوين المبلغ حسب القسم.
+    /// يبني جدول الحسابات للصفحة الحالية مع تكرار رأس الأعمدة وتلوين المبلغ حسب القسم.
     /// </summary>
-    private static void AppendCustomersTable(StringBuilder sb, List<CustomerRow> rows, bool isCreditSection, bool isFirstSectionPage)
+    private static void AppendCustomersTable(StringBuilder sb, List<CustomerRow> rows, bool isCreditSection, bool isSupplier, bool isFirstSectionPage)
     {
         string wrapClass = isFirstSectionPage ? "table-wrap" : "table-wrap cont-table";
-        string amountHeader = isCreditSection ? "الرصيد الذي له" : "المبلغ المستحق عليه";
+        string nameHeader = isSupplier ? "اسم المورد" : "اسم العميل";
+        string amountHeader = isSupplier
+            ? (isCreditSection ? "المبلغ الذي عليه" : "المستحق للمورد")
+            : (isCreditSection ? "الرصيد الذي له" : "المبلغ المستحق عليه");
         string amountClass = isCreditSection ? "amt-credit" : "amt-debt";
-        string emptyText = isCreditSection ? "لا يوجد عملاء لهم أرصدة دائنة حاليًا." : "لا يوجد عملاء عليهم ديون حاليًا.";
+        string emptyText = isSupplier
+            ? (isCreditSection ? "لا يوجد موردون عليهم أرصدة حاليًا." : "لا يوجد موردون لهم مستحقات حاليًا.")
+            : (isCreditSection ? "لا يوجد عملاء لهم أرصدة دائنة حاليًا." : "لا يوجد عملاء عليهم ديون حاليًا.");
 
         sb.AppendLine($"<div class=\"{wrapClass}\"><table>");
-        sb.AppendLine($"<thead><tr><th style=\"width:9%;\">م</th><th style=\"width:43%;\">اسم العميل</th><th style=\"width:24%;\">رقم الهاتف</th><th style=\"width:24%;\">{amountHeader}</th></tr></thead>");
+        sb.AppendLine($"<thead><tr><th style=\"width:9%;\">م</th><th style=\"width:43%;\">{nameHeader}</th><th style=\"width:24%;\">رقم الهاتف</th><th style=\"width:24%;\">{amountHeader}</th></tr></thead>");
         sb.AppendLine("<tbody>");
 
         if (rows.Count == 0)
@@ -452,12 +643,27 @@ public class AllDebtsReportPdfService
     }
 
     /// <summary>
-    /// يبني بطاقة الملخص النهائي في آخر صفحة من كل قسم (إجمالي الديون أو إجمالي الأرصدة الدائنة).
+    /// يبني بطاقة الملخص النهائي في آخر صفحة من كل قسم (عملاء أو موردين).
     /// </summary>
-    private static void AppendSectionSummaryCard(StringBuilder sb, AllDebtsReportData data, bool isCreditSection)
+    private static void AppendSectionSummaryCard(StringBuilder sb, AllDebtsReportData data, bool isCreditSection, bool isSupplier)
     {
         sb.AppendLine("<div class=\"summary-wrap\"><div class=\"summary-card\">");
-        if (isCreditSection)
+        if (isSupplier)
+        {
+            if (isCreditSection)
+            {
+                sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">عدد الموردين الذين عليهم فلوس</span><span class=\"sum-val\">{data.SupplierDebtors.Count} مورد</span></div>");
+                sb.AppendLine("  <div class=\"sum-divider\"></div>");
+                sb.AppendLine($"  <div class=\"sum-net\"><span class=\"sum-net-label\">إجمالي ما على الموردين</span><span class=\"sum-net-val-credit\">{data.TotalSupplierDebt:N0} {CurrencySuffix}</span></div>");
+            }
+            else
+            {
+                sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">عدد الموردين الذين لهم فلوس</span><span class=\"sum-val\">{data.SupplierCreditors.Count} مورد</span></div>");
+                sb.AppendLine("  <div class=\"sum-divider\"></div>");
+                sb.AppendLine($"  <div class=\"sum-net\"><span class=\"sum-net-label\">إجمالي مستحقات الموردين</span><span class=\"sum-net-val\">{data.TotalSupplierCredit:N0} {CurrencySuffix}</span></div>");
+            }
+        }
+        else if (isCreditSection)
         {
             sb.AppendLine($"  <div class=\"sum-row\"><span class=\"sum-label\">عدد العملاء الذين لهم فلوس</span><span class=\"sum-val\">{data.Creditors.Count} عميل</span></div>");
             sb.AppendLine("  <div class=\"sum-divider\"></div>");
@@ -561,5 +767,7 @@ public class AllDebtsReportPdfService
         bool IsSectionFirstPage,
         bool IsSectionLastPage,
         List<CustomerRow> Rows,
-        string? RangeNote = null);
+        string? RangeNote = null,
+        bool IsSupplier = false,
+        bool IsUnifiedGroup = false);
 }

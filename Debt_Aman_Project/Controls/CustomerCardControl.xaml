@@ -81,7 +81,8 @@
                               Fill="{StaticResource White}"
                               Aspect="Uniform"
                               VerticalOptions="Center" />
-                        <Label Text="سند قبض"
+                        <Label x:Name="ReceiptButtonLabel"
+                               Text="سند قبض"
                                TextColor="{StaticResource White}"
                                FontFamily="CairoSemiBold"
                                FontSize="11"

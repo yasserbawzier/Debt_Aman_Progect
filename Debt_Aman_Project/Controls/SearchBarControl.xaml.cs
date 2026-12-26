@@ -6,9 +6,10 @@ namespace Debt_Aman_Project.Controls;
 /// </summary>
 public partial class SearchBarControl : ContentView
 {
-    // مفاتيح أيقونات البحث والمسح في قاموس Icons.xaml.
+    // مفاتيح أيقونات البحث والمسح في قاموس Icons.xaml وحارس المسح الصامت.
     private const string SearchIconKey = "Icon_Search";
     private const string CloseIconKey = "Icon_Close";
+    private bool _isClearingSilently;
 
     /// <summary>
     /// حدث يُطلق عند ضغط المستخدم على Enter أو أيقونة البحث ويمرّر نص البحث للصفحة.
@@ -43,12 +44,34 @@ public partial class SearchBarControl : ContentView
     }
 
     /// <summary>
+    /// يفرّغ نص البحث برمجيًا دون إطلاق حدث SearchCleared لتفادي إعادة تحميل مزدوجة عند تبديل التبويبات.
+    /// </summary>
+    public void ClearSilently()
+    {
+        _isClearingSilently = true;
+        try
+        {
+            SearchEntry.Text = string.Empty;
+            ClearButtonBorder.IsVisible = false;
+        }
+        finally
+        {
+            _isClearingSilently = false;
+        }
+    }
+
+    /// <summary>
     /// يظهر أو يخفي زر المسح فقط أثناء الكتابة، وإذا فرّغ المستخدم الحقل يعيد القائمة الأصلية.
     /// </summary>
     private void OnSearchEntryTextChanged(object? sender, TextChangedEventArgs e)
     {
         string newText = e.NewTextValue ?? string.Empty;
         ClearButtonBorder.IsVisible = !string.IsNullOrEmpty(newText);
+
+        if (_isClearingSilently)
+        {
+            return;
+        }
 
         // إذا مسح المستخدم النص بالكامل بالكيبورد نرجّع القائمة الكاملة تلقائيًا.
         if (string.IsNullOrEmpty(newText) && !string.IsNullOrEmpty(e.OldTextValue))
@@ -78,7 +101,7 @@ public partial class SearchBarControl : ContentView
     /// </summary>
     private void OnClearButtonTapped(object? sender, TappedEventArgs e)
     {
-        SearchEntry.Text = string.Empty;
+        ClearSilently();
         SearchCleared?.Invoke(this, EventArgs.Empty);
     }
 }

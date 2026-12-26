@@ -1,4 +1,5 @@
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 
 namespace Debt_Aman_Project.Controls;
 
@@ -8,11 +9,8 @@ namespace Debt_Aman_Project.Controls;
 /// </summary>
 public partial class CustomerCardControl : ContentView
 {
-    // نصوص الحالات والعملة المعتمدة (الريال اليمني).
+    // نصوص العملة والبدائل في بطاقة الحساب.
     private const string CurrencySuffix = "ر.ي";
-    private const string OwesMoneyLabel = "عليه فلوس";
-    private const string HasCreditLabel = "له فلوس";
-    private const string SettledLabel = "مسدّد بالكامل";
     private const string NoPhonePlaceholder = "بدون رقم هاتف";
 
     // العميل المعروض حاليًا داخل هذه البطاقة.
@@ -65,34 +63,35 @@ public partial class CustomerCardControl : ContentView
         NameLabel.Text = customer.Name;
         PhoneLabel.Text = string.IsNullOrWhiteSpace(customer.Phone) ? NoPhonePlaceholder : customer.Phone;
 
-        // نعرض الرصيد بالقيمة المطلقة مع عملة الريال اليمني ونضبط مظهر الحالة.
+        // نعرض الرصيد بالقيمة المطلقة مع عملة الريال اليمني ونضبط مظهر الحالة حسب نوع الحساب (عميل / مورد).
+        ReceiptButtonLabel.Text = AccountTypeLabels.BondIndefinite(customer.AccountType);
         decimal displayAmount = Math.Abs(customer.Balance);
         BalanceLabel.Text = $"{displayAmount:N0} {CurrencySuffix}";
-        ApplyBalanceStatusStyle(customer.Balance);
+        ApplyBalanceStatusStyle(customer.Balance, customer.AccountType);
     }
 
     /// <summary>
-    /// يضبط لون الإطار والرصيد والشارة والأيقونة حسب إشارة الرصيد (موجب / سالب / صفر).
+    /// يضبط لون الإطار والرصيد والشارة والأيقونة حسب إشارة الرصيد ونوع الحساب.
+    /// للعميل: أحمر = عليه فلوس، أزرق = له فلوس، أخضر = مسدّد بالكامل.
+    /// للمورد: أحمر = له فلوس، أزرق = عليه فلوس، أخضر = مسدّد بالكامل.
     /// </summary>
-    /// <param name="balance">رصيد العميل الحالي.</param>
-    private void ApplyBalanceStatusStyle(decimal balance)
+    private void ApplyBalanceStatusStyle(decimal balance, CustomerAccountType accountType)
     {
-        // رصيد موجب يعني على العميل دين (اللون الأحمر).
+        string label = AccountTypeLabels.BalanceStatusLabel(balance, accountType);
+
         if (balance > 0m)
         {
-            SetStatusVisuals("ErrorRed", "ErrorRedContainer", "ErrorRedOnContainer", "Icon_CallMade", OwesMoneyLabel);
+            SetStatusVisuals("ErrorRed", "ErrorRedContainer", "ErrorRedOnContainer", "Icon_CallMade", label);
             return;
         }
 
-        // رصيد سالب يعني للعميل مبلغ دائن (اللون الأزرق).
         if (balance < 0m)
         {
-            SetStatusVisuals("CreditBlue", "CreditBlueContainer", "CreditBlueOnContainer", "Icon_CallReceived", HasCreditLabel);
+            SetStatusVisuals("CreditBlue", "CreditBlueContainer", "CreditBlueOnContainer", "Icon_CallReceived", label);
             return;
         }
 
-        // رصيد صفر يعني مسدّد بالكامل (اللون الأخضر).
-        SetStatusVisuals("SuccessGreen", "SuccessGreenContainer", "SuccessGreenOnContainer", "Icon_CheckCircle", SettledLabel);
+        SetStatusVisuals("SuccessGreen", "SuccessGreenContainer", "SuccessGreenOnContainer", "Icon_CheckCircle", label);
     }
 
     /// <summary>

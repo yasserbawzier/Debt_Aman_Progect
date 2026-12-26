@@ -342,6 +342,14 @@ public class StoreService
         await using var destinationConnection = new SqliteConnection(destinationBuilder.ToString());
         await destinationConnection.OpenAsync();
         sourceConnection.BackupDatabase(destinationConnection);
+
+        // نزيل الفراغات الداخلية الفارغة فقط من النسخة المؤقتة (دون حذف أي سجل) لتقليل حجم ملف النسخة والرفع السحابي.
+        await using (var vacuumCommand = destinationConnection.CreateCommand())
+        {
+            vacuumCommand.CommandText = "VACUUM;";
+            await vacuumCommand.ExecuteNonQueryAsync();
+        }
+
         await destinationConnection.CloseAsync();
     }
 

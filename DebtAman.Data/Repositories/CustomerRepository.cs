@@ -26,43 +26,79 @@ public class CustomerRepository
             c."UpdatedAt",
             COALESCE((SELECT SUM(i."Total") FROM "Invoices" i WHERE i."CustomerId" = c."id" AND i."IsDeleted" = 0), 0)
             - COALESCE((SELECT SUM(p."Amount") FROM "PaymentBonds" p WHERE p."CustomerId" = c."id" AND p."IsDeleted" = 0), 0) AS "Balance",
-            (SELECT MAX(p."IssueDate") FROM "PaymentBonds" p WHERE p."CustomerId" = c."id" AND p."IsDeleted" = 0) AS "LastPaymentDate"
+            (SELECT MAX(p."IssueDate") FROM "PaymentBonds" p WHERE p."CustomerId" = c."id" AND p."IsDeleted" = 0) AS "LastPaymentDate",
+            c."AccountType"
         FROM "Customers" c
         """;
 
-    // استعلام حساب العدد الإجمالي للعملاء النشطين لعرضه في ترويسة الشاشة.
+    // استعلام حساب العدد الإجمالي للعملاء أو الموردين النشطين لعرضه في ترويسة الشاشة.
     private const string CountActiveCustomersSql = """
         SELECT COUNT(*)
         FROM "Customers"
-        WHERE "IsDeleted" = 0;
+        WHERE "IsDeleted" = 0 AND "AccountType" = @accountType;
         """;
 
-    // استعلام جلب جميع العملاء المدينين لتصدير تقرير الديون الشامل مرتبين من الأعلى دينًا للأقل.
+    // استعلام تجميعي سريع للأرصدة وتاريخ آخر دفعة بـ GROUP BY مرة واحدة (أسرع لفلتر الأعلى دينًا وله فلوس والتقارير).
+    private const string CustomerAggregatedSelectSql = """
+        SELECT
+            c."id",
+            c."Name",
+            c."Phone",
+            c."CreditLimit",
+            c."IsDeleted",
+            c."CreatedAt",
+            c."UpdatedAt",
+            COALESCE(inv."TotalInvoices", 0) - COALESCE(pb."TotalPayments", 0) AS "Balance",
+            pb."LastPaymentDate",
+            c."AccountType"
+        FROM "Customers" c
+        LEFT JOIN (
+            SELECT "CustomerId", SUM("Total") AS "TotalInvoices"
+            FROM "Invoices"
+            WHERE "IsDeleted" = 0
+            GROUP BY "CustomerId"
+        ) inv ON inv."CustomerId" = c."id"
+        LEFT JOIN (
+            SELECT "CustomerId", SUM("Amount") AS "TotalPayments", MAX("IssueDate") AS "LastPaymentDate"
+            FROM "PaymentBonds"
+            WHERE "IsDeleted" = 0
+            GROUP BY "CustomerId"
+        ) pb ON pb."CustomerId" = c."id"
+        """;
+
+    // استعلام جلب جميع العملاء/الموردين ذوي الرصيد الموجب لتصدير تقرير أرصدة الحسابات مرتبين من الأعلى للأقل.
     private const string SelectAllDebtorsForReportSql = $"""
         SELECT *
-        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        FROM ({CustomerAggregatedSelectSql} WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType) t
         WHERE t."Balance" > 0
         ORDER BY t."Balance" DESC, t."Name" ASC;
         """;
 
-    // استعلام جلب جميع العملاء الذين لهم فلوس (رصيد دائن) مرتبين من أكثر عميل له فلوس أولًا.
+    // استعلام جلب جميع العملاء/الموردين ذوي الرصيد السالب لتصدير تقرير أرصدة الحسابات.
     private const string SelectAllCreditorsForReportSql = $"""
         SELECT *
-        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        FROM ({CustomerAggregatedSelectSql} WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType) t
         WHERE t."Balance" < 0
         ORDER BY t."Balance" ASC, t."Name" ASC;
         """;
     private const string SelectPagedCustomersSql = $"""
         {CustomerSelectColumnsSql}
-        WHERE c."IsDeleted" = 0
+        WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType
         ORDER BY c."UpdatedAt" DESC
         LIMIT @pageSize OFFSET @offset;
+        """;
+
+    // استعلام جلب عميل نشط واحد بمعرّفه.
+    private const string SelectCustomerByIdSql = $"""
+        {CustomerSelectColumnsSql}
+        WHERE c."id" = @customerId AND c."IsDeleted" = 0
+        LIMIT 1;
         """;
 
     // استعلام جلب العملاء المدينين فقط مرتبين من الأعلى دينًا إلى الأقل (20 بـ 20).
     private const string SelectHighestDebtCustomersSql = $"""
         SELECT *
-        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        FROM ({CustomerAggregatedSelectSql} WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType) t
         WHERE t."Balance" > 0
         ORDER BY t."Balance" DESC, t."UpdatedAt" DESC
         LIMIT @pageSize OFFSET @offset;
@@ -71,7 +107,7 @@ public class CustomerRepository
     // استعلام جلب العملاء الذين لهم فلوس مرتبين من أكثر شخص له فلوس (الأكثر سالبية أولًا) (20 بـ 20).
     private const string SelectHighestCreditCustomersSql = $"""
         SELECT *
-        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        FROM ({CustomerAggregatedSelectSql} WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType) t
         WHERE t."Balance" < 0
         ORDER BY t."Balance" ASC, t."UpdatedAt" DESC
         LIMIT @pageSize OFFSET @offset;
@@ -80,12 +116,9 @@ public class CustomerRepository
     // استعلام جلب العملاء المدينين المتأخرين عن السداد لأكثر من 30 يومًا مرتبين بالأعلى دينًا (20 بـ 20).
     private const string SelectOverdueCustomersSql = $"""
         SELECT *
-        FROM ({CustomerSelectColumnsSql} WHERE c."IsDeleted" = 0) t
+        FROM ({CustomerAggregatedSelectSql} WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType) t
         WHERE t."Balance" > 0
-          AND COALESCE(
-                (SELECT MAX(p."IssueDate") FROM "PaymentBonds" p WHERE p."CustomerId" = t."id" AND p."IsDeleted" = 0),
-                t."CreatedAt"
-              ) <= @overdueCutoff
+          AND COALESCE(t."LastPaymentDate", t."CreatedAt") <= @overdueCutoff
         ORDER BY t."Balance" DESC, t."UpdatedAt" DESC
         LIMIT @pageSize OFFSET @offset;
         """;
@@ -93,7 +126,7 @@ public class CustomerRepository
     // استعلام البحث عن العملاء النشطين بالاسم مع رصيدهم المحسوب ودعم الصفحات.
     private const string SearchCustomersByNameSql = $"""
         {CustomerSelectColumnsSql}
-        WHERE c."IsDeleted" = 0 AND c."Name" LIKE @searchPattern
+        WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType AND c."Name" LIKE @searchPattern
         ORDER BY c."Name" ASC
         LIMIT @pageSize OFFSET @offset;
         """;
@@ -101,25 +134,26 @@ public class CustomerRepository
     // استعلام البحث عن العملاء النشطين برقم الهاتف مع رصيدهم المحسوب ودعم الصفحات.
     private const string SearchCustomersByPhoneSql = $"""
         {CustomerSelectColumnsSql}
-        WHERE c."IsDeleted" = 0 AND c."Phone" LIKE @searchPattern
+        WHERE c."IsDeleted" = 0 AND c."AccountType" = @accountType AND c."Phone" LIKE @searchPattern
         ORDER BY c."Name" ASC
         LIMIT @pageSize OFFSET @offset;
         """;
 
-    // استعلام التحقق من وجود عميل نشط مسجل بنفس الاسم (مع إمكانية استثناء عميل محدد عند التعديل).
+    // استعلام التحقق من وجود عميل/مورد نشط مسجل بنفس الاسم ضمن نفس التصنيف (مع إمكانية استثناء سجل محدد عند التعديل).
     private const string ExistsCustomerByNameSql = """
         SELECT 1
         FROM "Customers"
         WHERE "IsDeleted" = 0
+          AND "AccountType" = @accountType
           AND LOWER(TRIM("Name")) = LOWER(TRIM(@name))
           AND (@excludedId IS NULL OR "id" <> @excludedId)
         LIMIT 1;
         """;
 
-    // استعلام إضافة عميل جديد إلى جدول العملاء.
+    // استعلام إضافة عميل أو مورد جديد إلى جدول العملاء.
     private const string InsertCustomerSql = """
-        INSERT INTO "Customers" ("id", "Name", "Phone", "CreditLimit", "IsDeleted", "CreatedAt", "UpdatedAt")
-        VALUES (@id, @name, @phone, @creditLimit, @isDeleted, @createdAt, @updatedAt);
+        INSERT INTO "Customers" ("id", "Name", "Phone", "CreditLimit", "AccountType", "IsDeleted", "CreatedAt", "UpdatedAt")
+        VALUES (@id, @name, @phone, @creditLimit, @accountType, @isDeleted, @createdAt, @updatedAt);
         """;
 
     // استعلام تعديل بيانات عميل نشط موجود في جدول العملاء.
@@ -186,7 +220,7 @@ public class CustomerRepository
     /// يرجع العدد الإجمالي للعملاء النشطين في قاعدة البيانات باستخدام COUNT.
     /// </summary>
     /// <returns>عدد العملاء النشطين.</returns>
-    public async Task<int> GetActiveCountAsync()
+    public async Task<int> GetActiveCountAsync(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نفتح اتصالًا جديدًا بقاعدة البيانات.
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
@@ -194,19 +228,17 @@ public class CustomerRepository
         // نجهّز أمر العد وننفّذه لإرجاع رقم واحد فقط.
         await using var command = connection.CreateCommand();
         command.CommandText = CountActiveCustomersSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
 
         // نحوّل النتيجة إلى عدد صحيح ونرجعها.
         object? result = await command.ExecuteScalarAsync();
         return Convert.ToInt32(result ?? 0);
     }
 
-    /// <summary>
-    /// يجلب صفحة من العملاء النشطين مرتبين من الأحدث تحديثًا إلى الأقدم.
-    /// </summary>
-    /// <param name="pageNumber">رقم الصفحة المطلوبة (يبدأ من 1).</param>
-    /// <param name="pageSize">عدد العملاء المطلوب جلبهم في الصفحة.</param>
-    /// <returns>قائمة العملاء في الصفحة المطلوبة.</returns>
-    public async Task<List<Customer>> GetPagedAsync(int pageNumber, int pageSize)
+    public async Task<List<Customer>> GetPagedAsync(
+        int pageNumber,
+        int pageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نحسب عدد السجلات التي سنتجاوزها للوصول لبداية الصفحة المطلوبة.
         int offset = (pageNumber - 1) * pageSize;
@@ -217,11 +249,26 @@ public class CustomerRepository
         // نجهّز أمر الاستعلام ونمرّر معاملات التصفح بشكل آمن.
         await using var command = connection.CreateCommand();
         command.CommandText = SelectPagedCustomersSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         command.Parameters.AddWithValue("@pageSize", pageSize);
         command.Parameters.AddWithValue("@offset", offset);
 
         // نقرأ النتائج ونحوّلها إلى قائمة عملاء.
         return await ReadCustomersAsync(command);
+    }
+
+    /// <summary>
+    /// يجلب عميلًا نشطًا واحدًا بمعرّفه مع رصيده وآخر دفعة محسوبة لحظيًا.
+    /// </summary>
+    public async Task<Customer?> GetByIdAsync(string customerId)
+    {
+        await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = SelectCustomerByIdSql;
+        command.Parameters.AddWithValue("@customerId", customerId);
+
+        List<Customer> customers = await ReadCustomersAsync(command);
+        return customers.Count > 0 ? customers[0] : null;
     }
 
     /// <summary>
@@ -231,17 +278,19 @@ public class CustomerRepository
         CustomerListFilter filter,
         int pageNumber,
         int pageSize,
-        string? overdueCutoffIso = null)
+        string? overdueCutoffIso = null,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         if (filter == CustomerListFilter.All)
         {
-            return await GetPagedAsync(pageNumber, pageSize);
+            return await GetPagedAsync(pageNumber, pageSize, accountType);
         }
 
         int offset = (pageNumber - 1) * pageSize;
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = GetFilterSql(filter);
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         command.Parameters.AddWithValue("@pageSize", pageSize);
         command.Parameters.AddWithValue("@offset", offset);
 
@@ -254,24 +303,26 @@ public class CustomerRepository
     }
 
     /// <summary>
-    /// يجلب جميع العملاء الذين عليهم ديون (Balance أكبر من 0) مرتبين من الأعلى دينًا لتوليد تقرير PDF الشامل.
+    /// يجلب جميع الحسابات ذات الرصيد الموجب (Balance أكبر من 0) حسب التصنيف (عميل / مورد).
     /// </summary>
-    public async Task<List<Customer>> GetAllDebtorsForReportAsync()
+    public async Task<List<Customer>> GetAllDebtorsForReportAsync(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = SelectAllDebtorsForReportSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         return await ReadCustomersAsync(command);
     }
 
     /// <summary>
-    /// يجلب جميع العملاء الذين لهم فلوس (Balance أصغر من 0) مرتبين من أكثر عميل له فلوس لتوليد التقرير الشامل.
+    /// يجلب جميع الحسابات ذات الرصيد السالب (Balance أصغر من 0) حسب التصنيف (عميل / مورد).
     /// </summary>
-    public async Task<List<Customer>> GetAllCreditorsForReportAsync()
+    public async Task<List<Customer>> GetAllCreditorsForReportAsync(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = SelectAllCreditorsForReportSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         return await ReadCustomersAsync(command);
     }
 
@@ -296,7 +347,11 @@ public class CustomerRepository
     /// <param name="pageNumber">رقم الصفحة المطلوبة (يبدأ من 1).</param>
     /// <param name="pageSize">عدد النتائج في الصفحة الواحدة.</param>
     /// <returns>قائمة العملاء المطابقين للبحث.</returns>
-    public async Task<List<Customer>> SearchByNameAsync(string searchText, int pageNumber, int pageSize)
+    public async Task<List<Customer>> SearchByNameAsync(
+        string searchText,
+        int pageNumber,
+        int pageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نحسب عدد السجلات التي سنتجاوزها حسب رقم الصفحة وحجمها.
         int offset = (pageNumber - 1) * pageSize;
@@ -310,6 +365,7 @@ public class CustomerRepository
         // نجهّز أمر البحث ونمرّر المعاملات لحماية الاستعلام من حقن SQL.
         await using var command = connection.CreateCommand();
         command.CommandText = SearchCustomersByNameSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         command.Parameters.AddWithValue("@searchPattern", searchPattern);
         command.Parameters.AddWithValue("@pageSize", pageSize);
         command.Parameters.AddWithValue("@offset", offset);
@@ -318,14 +374,11 @@ public class CustomerRepository
         return await ReadCustomersAsync(command);
     }
 
-    /// <summary>
-    /// يبحث عن العملاء النشطين برقم الهاتف داخل قاعدة البيانات مع دعم التصفح بالصفحات.
-    /// </summary>
-    /// <param name="phoneNumber">رقم الهاتف أو جزء منه للبحث به.</param>
-    /// <param name="pageNumber">رقم الصفحة المطلوبة (يبدأ من 1).</param>
-    /// <param name="pageSize">عدد النتائج في الصفحة الواحدة.</param>
-    /// <returns>قائمة العملاء المطابقين لرقم الهاتف.</returns>
-    public async Task<List<Customer>> SearchByPhoneAsync(string phoneNumber, int pageNumber, int pageSize)
+    public async Task<List<Customer>> SearchByPhoneAsync(
+        string phoneNumber,
+        int pageNumber,
+        int pageSize,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نحسب عدد السجلات التي سنتجاوزها حسب رقم الصفحة وحجمها.
         int offset = (pageNumber - 1) * pageSize;
@@ -339,6 +392,7 @@ public class CustomerRepository
         // نجهّز أمر البحث ونمرّر المعاملات بشكل آمن.
         await using var command = connection.CreateCommand();
         command.CommandText = SearchCustomersByPhoneSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         command.Parameters.AddWithValue("@searchPattern", searchPattern);
         command.Parameters.AddWithValue("@pageSize", pageSize);
         command.Parameters.AddWithValue("@offset", offset);
@@ -347,13 +401,10 @@ public class CustomerRepository
         return await ReadCustomersAsync(command);
     }
 
-    /// <summary>
-    /// يتحقق هل يوجد عميل نشط مسجّل بنفس الاسم في قاعدة البيانات.
-    /// </summary>
-    /// <param name="name">الاسم المراد فحصه.</param>
-    /// <param name="excludedCustomerId">معرّف العميل المستثنى عند التعديل (اختياري).</param>
-    /// <returns>true إذا وُجد عميل نشط بنفس الاسم، وfalse خلاف ذلك.</returns>
-    public async Task<bool> ExistsByNameAsync(string name, string? excludedCustomerId = null)
+    public async Task<bool> ExistsByNameAsync(
+        string name,
+        string? excludedCustomerId = null,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
         // نفتح اتصالًا جديدًا بقاعدة البيانات.
         await using var connection = await _connectionFactory.CreateOpenConnectionAsync();
@@ -361,6 +412,7 @@ public class CustomerRepository
         // نجهّز أمر الفحص ونمرّر الاسم والمعرّف المستثنى إن وُجد.
         await using var command = connection.CreateCommand();
         command.CommandText = ExistsCustomerByNameSql;
+        command.Parameters.AddWithValue("@accountType", (int)accountType);
         command.Parameters.AddWithValue("@name", name);
         command.Parameters.AddWithValue("@excludedId", (object?)excludedCustomerId ?? DBNull.Value);
 
@@ -387,6 +439,7 @@ public class CustomerRepository
         command.Parameters.AddWithValue("@phone", (object?)customer.Phone ?? DBNull.Value);
         // نخزّن الحد الائتماني كعدد صحيح مطابق لنوع INTEGER في جدول Customers.
         command.Parameters.AddWithValue("@creditLimit", Convert.ToInt64(customer.CreditLimit));
+        command.Parameters.AddWithValue("@accountType", (int)customer.AccountType);
         command.Parameters.AddWithValue("@isDeleted", customer.IsDeleted ? 1 : 0);
         command.Parameters.AddWithValue("@createdAt", customer.CreatedAt);
         command.Parameters.AddWithValue("@updatedAt", customer.UpdatedAt);
@@ -528,7 +581,9 @@ public class CustomerRepository
             // العمود 7: الرصيد المحسوب لحظيًا من قاعدة البيانات كقيمة decimal دقيقة.
             Balance = reader.IsDBNull(7) ? 0m : Convert.ToDecimal(reader.GetInt64(7)),
             // العمود 8: تاريخ آخر دفعة سداد نشطة للعميل (أو null إذا لم يسدّد بعد).
-            LastPaymentDate = reader.IsDBNull(8) ? null : reader.GetString(8)
+            LastPaymentDate = reader.IsDBNull(8) ? null : reader.GetString(8),
+            // العمود 9: نوع الحساب (0 = عميل، 1 = مورد).
+            AccountType = reader.IsDBNull(9) ? CustomerAccountType.Customer : (CustomerAccountType)reader.GetInt32(9)
         };
     }
 }

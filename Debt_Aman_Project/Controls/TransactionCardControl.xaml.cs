@@ -44,6 +44,19 @@ public partial class TransactionCardControl : ContentView
         CustomerNameLabel.Text = item.CustomerName;
         DateLabel.Text = FormatIssueDate(item.IssueDate);
 
+        if (item.AccountType == CustomerAccountType.Supplier)
+        {
+            AccountTypeBadgeBorder.BackgroundColor = GetColorResource("BrandNavy");
+            AccountTypeBadgeLabel.TextColor = Colors.White;
+            AccountTypeBadgeLabel.Text = "مورد";
+        }
+        else
+        {
+            AccountTypeBadgeBorder.BackgroundColor = GetColorResource("LightSurfaceContainer");
+            AccountTypeBadgeLabel.TextColor = GetColorResource("LightOnSurfaceVariant");
+            AccountTypeBadgeLabel.Text = "عميل";
+        }
+
         if (item.Type == TransactionType.PaymentBond)
         {
             ApplyPaymentBondLayout(item);

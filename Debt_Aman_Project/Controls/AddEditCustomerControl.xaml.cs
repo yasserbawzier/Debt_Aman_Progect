@@ -30,8 +30,10 @@ public partial class AddEditCustomerControl : ContentView
     // العميل الجاري تعديله حاليًا (يكون null في حالة إضافة عميل جديد).
     private Customer? _editingCustomer;
 
-    // حارس يمنع تكرار الحفظ عند الضغط السريع مرتين على زر الحفظ أو مفتاح Enter.
+    // نوع الحساب الحالي (عميل أو مورد) وحارسا منع تكرار الحفظ ومنتقي جهات الاتصال.
+    private CustomerAccountType _accountType = CustomerAccountType.Customer;
     private bool _isSaving;
+    private bool _isPickingContact;
     private const double BusyOpacity = 0.6;
 
     /// <summary>
@@ -81,11 +83,15 @@ public partial class AddEditCustomerControl : ContentView
     /// </summary>
     /// <param name="customerService">واجهة خدمة العملاء في طبقة المنطق.</param>
     /// <param name="customerToEdit">بيانات العميل المراد تعديله، أو null لإضافة عميل جديد.</param>
-    public void Load(CustomerService customerService, Customer? customerToEdit = null)
+    public void Load(
+        CustomerService customerService,
+        Customer? customerToEdit = null,
+        CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        // نحفظ خدمة العملاء والعميل المراد تعديله ونعيد حالة الحارس ونخفي أي خطأ سابق.
+        // نحفظ خدمة العملاء والعميل المراد تعديله ونوع الحساب ونعيد حالة الحارس ونخفي أي خطأ سابق.
         _customerService = customerService;
         _editingCustomer = customerToEdit;
+        _accountType = customerToEdit?.AccountType ?? accountType;
         _isSaving = false;
         SaveButtonBorder.Opacity = 1;
         ErrorLabel.Text = string.Empty;
@@ -122,7 +128,7 @@ public partial class AddEditCustomerControl : ContentView
 
         if (_customerService is null)
         {
-            ShowError("تعذّر الاتصال بخدمة العملاء. يرجى إعادة فتح النافذة.");
+            ShowError("تعذّر الاتصال بخدمة الحسابات. يرجى إعادة فتح النافذة.");
             return false;
         }
 
@@ -177,7 +183,7 @@ public partial class AddEditCustomerControl : ContentView
         }
         catch (Exception)
         {
-            ShowError("حدث خطأ أثناء حفظ بيانات العميل. يرجى المحاولة مرة أخرى.");
+            ShowError($"حدث خطأ أثناء حفظ بيانات {AccountTypeLabels.RoleDefinite(_accountType)}. يرجى المحاولة مرة أخرى.");
             return false;
         }
     }
@@ -191,6 +197,7 @@ public partial class AddEditCustomerControl : ContentView
         {
             Id = Mode == CustomerFormMode.Edit ? (_editingCustomer?.Id ?? string.Empty) : string.Empty,
             CreatedAt = Mode == CustomerFormMode.Edit ? (_editingCustomer?.CreatedAt ?? string.Empty) : string.Empty,
+            AccountType = _accountType,
             Name = NameEntry.Text ?? string.Empty,
             Phone = PhoneEntry.Text,
             CreditLimit = creditLimit
@@ -198,14 +205,18 @@ public partial class AddEditCustomerControl : ContentView
     }
 
     /// <summary>
-    /// يجهّز العناوين ويفرّغ الحقول لوضع إضافة عميل جديد.
+    /// يجهّز العناوين ويفرّغ الحقول لوضع إضافة عميل أو مورد جديد.
     /// </summary>
     private void ApplyAddMode()
     {
+        bool isSupplier = _accountType == CustomerAccountType.Supplier;
         Mode = CustomerFormMode.Add;
-        PopupTitleLabel.Text = "إضافة عميل";
-        PopupSubtitleLabel.Text = "تسجيل عميل جديد في السجل";
-        HeroTitleLabel.Text = "عميل جديد";
+        PopupTitleLabel.Text = isSupplier ? "إضافة مورد" : "إضافة عميل";
+        PopupSubtitleLabel.Text = isSupplier ? "تسجيل مورد جديد في دفتر الديون" : "تسجيل عميل جديد في السجل";
+        HeroTitleLabel.Text = isSupplier ? "مورد جديد" : "عميل جديد";
+        HeroSubtitleLabel.Text = isSupplier ? "أدخل بيانات المورد لفتح حساب له" : "أدخل بيانات العميل لفتح حساب له";
+        NameFieldLabel.Text = isSupplier ? "اسم المورد" : "اسم العميل";
+        PhoneFieldLabel.Text = isSupplier ? "رقم المورد" : "رقم العميل";
         SaveButtonLabel.Text = "حفظ";
         HeroIconPath.Data = IconGeometryHelper.GetGeometry("Icon_PersonAdd");
         NameEntry.Text = string.Empty;
@@ -214,14 +225,18 @@ public partial class AddEditCustomerControl : ContentView
     }
 
     /// <summary>
-    /// يجهّز العناوين ويعبّئ الحقول ببيانات العميل لوضع التعديل.
+    /// يجهّز العناوين ويعبّئ الحقول ببيانات العميل أو المورد لوضع التعديل.
     /// </summary>
     private void ApplyEditMode(Customer customer)
     {
+        bool isSupplier = _accountType == CustomerAccountType.Supplier;
         Mode = CustomerFormMode.Edit;
-        PopupTitleLabel.Text = "تعديل العميل";
-        PopupSubtitleLabel.Text = "تحديث بيانات العميل وسقف الدين";
+        PopupTitleLabel.Text = isSupplier ? "تعديل المورد" : "تعديل العميل";
+        PopupSubtitleLabel.Text = isSupplier ? "تحديث بيانات المورد وسقف الدين" : "تحديث بيانات العميل وسقف الدين";
         HeroTitleLabel.Text = customer.Name;
+        HeroSubtitleLabel.Text = isSupplier ? "عدّل بيانات المورد وسقف الدين" : "عدّل بيانات العميل وسقف الدين";
+        NameFieldLabel.Text = isSupplier ? "اسم المورد" : "اسم العميل";
+        PhoneFieldLabel.Text = isSupplier ? "رقم المورد" : "رقم العميل";
         SaveButtonLabel.Text = "حفظ التعديلات";
         HeroIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Edit");
         NameEntry.Text = customer.Name;
@@ -249,6 +264,7 @@ public partial class AddEditCustomerControl : ContentView
         HeroIconPath.Data = IconGeometryHelper.GetGeometry("Icon_PersonAdd");
         NameIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Person");
         PhoneIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Call");
+        PickContactIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Contacts");
         CreditLimitIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Speed");
         SaveIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
     }
@@ -267,6 +283,41 @@ public partial class AddEditCustomerControl : ContentView
         if (normalized != e.NewTextValue)
         {
             EntryDigitFormattingHelper.DeferSanitizedTextUpdate(entry, normalized);
+        }
+    }
+
+    private async void OnPickContactTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isSaving || _isPickingContact)
+        {
+            return;
+        }
+
+        _isPickingContact = true;
+        try
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                PickedContactResult? contact = await PlatformContactPicker.PickContactAsync();
+                if (contact is null)
+                {
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(contact.Phone))
+                {
+                    PhoneEntry.Text = contact.Phone;
+                }
+
+                if (string.IsNullOrWhiteSpace(NameEntry.Text) && !string.IsNullOrWhiteSpace(contact.Name))
+                {
+                    NameEntry.Text = contact.Name;
+                }
+            }, nameof(OnPickContactTapped));
+        }
+        finally
+        {
+            _isPickingContact = false;
         }
     }
 

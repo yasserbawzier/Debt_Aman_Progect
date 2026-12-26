@@ -21,12 +21,16 @@ public partial class AddInvoiceControl : ContentView
     // خدمة الفواتير من طبقة المنطق والعميل المختار حاليًا.
     private InvoiceService? _invoiceService;
     private Customer? _customer;
+    private Invoice? _editingInvoice;
 
     // قائمة الأصناف المضافة في الفاتورة التفصيلية وحالة الوضع الحالي وحارس منع تكرار الحفظ.
     private readonly List<InvoiceItem> _items = new();
     private bool _isDetailedMode;
     private bool _isSaving;
+    private bool _isApplyingSuggestion;
+    private int _suggestionVersion;
     private const double BusyOpacity = 0.6;
+    private const int SuggestionDebounceMs = 120;
 
     /// <summary>
     /// حدث يُطلق بعد نجاح حفظ الفاتورة في قاعدة البيانات لتقوم الصفحة بتحديث رصيد العميل.
@@ -60,8 +64,16 @@ public partial class AddInvoiceControl : ContentView
     {
         _invoiceService = invoiceService;
         _customer = customer;
+        _editingInvoice = null;
         _isSaving = false;
         SaveButtonBorder.Opacity = 1;
+        bool isSupplier = AccountTypeLabels.IsSupplier(customer.AccountType);
+        TitleLabel.Text = "إضافة فاتورة";
+        SubtitleLabel.Text = isSupplier ? "تسجيل فاتورة مشتريات أو دين جديد" : "تسجيل فاتورة مبيعات أو دين جديد";
+        HeroTitleLabel.Text = "فاتورة جديدة";
+        HeroSubtitleLabel.Text = "حدد نوع الفاتورة وأدخل البيانات المطلوبة";
+        AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        SaveButtonLabel.Text = "حفظ";
         CustomerNameLabel.Text = customer.Name;
 
         // نفرّغ جميع الحقول والأصناف والأخطاء السابقة.
@@ -74,6 +86,53 @@ public partial class AddInvoiceControl : ContentView
 
         // تبدأ النافذة دائمًا في وضع «فاتورة سريعة» مع التركيز على حقل القيمة.
         SetMode(isDetailed: false);
+    }
+
+    /// <summary>
+    /// يجهّز النافذة المنبثقة لتعديل فاتورة حالية (سريعة أو تفصيلية بأصنافها) مع تعبئة بياناتها.
+    /// </summary>
+    public void LoadForEdit(InvoiceService invoiceService, Customer customer, Invoice existingInvoice)
+    {
+        _invoiceService = invoiceService;
+        _customer = customer;
+        _editingInvoice = existingInvoice;
+        _isSaving = false;
+        SaveButtonBorder.Opacity = 1;
+        TitleLabel.Text = $"تعديل فاتورة #INV-{existingInvoice.InvoiceNumber}";
+        SubtitleLabel.Text = "تعديل بيانات ومبلغ الفاتورة";
+        HeroTitleLabel.Text = "تعديل الفاتورة";
+        HeroSubtitleLabel.Text = "عدّل بيانات أو أصناف الفاتورة ثم احفظ التعديلات";
+        AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        SaveButtonLabel.Text = "حفظ التعديل";
+        CustomerNameLabel.Text = customer.Name;
+        NotesEntry.Text = existingInvoice.Notes ?? string.Empty;
+
+        _items.Clear();
+        ResetItemInputs();
+        HideErrors();
+
+        QuickAmountEntry.Text = Math.Round(existingInvoice.Total, 0, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.InvariantCulture);
+
+        if (existingInvoice.IsDetailed && existingInvoice.Items is { Count: > 0 })
+        {
+            foreach (InvoiceItem item in existingInvoice.Items)
+            {
+                _items.Add(new InvoiceItem
+                {
+                    ItemName = item.ItemName,
+                    Quantity = item.Quantity,
+                    UnitPrice = item.UnitPrice
+                });
+            }
+
+            RebuildItemsTable();
+            SetMode(isDetailed: true);
+        }
+        else
+        {
+            RebuildItemsTable();
+            SetMode(isDetailed: false);
+        }
     }
 
     /// <summary>
@@ -91,7 +150,7 @@ public partial class AddInvoiceControl : ContentView
 
         if (_invoiceService is null || _customer is null)
         {
-            ShowError("تعذّر تجهيز بيانات العميل أو خدمة الفواتير.");
+            ShowError("تعذّر تجهيز بيانات الحساب أو خدمة الفواتير.");
             return false;
         }
 
@@ -120,6 +179,10 @@ public partial class AddInvoiceControl : ContentView
 
         QuickAmountSection.IsVisible = !isDetailed;
         DetailedSection.IsVisible = isDetailed;
+        if (!isDetailed)
+        {
+            ClearItemSuggestions();
+        }
         UpdateModeButtonsStyle(isDetailed);
 
         // عند الفاتورة السريعة نضع التركيز على القيمة، وعند التفصيلية على اسم المنتج مع فتح الكيبورد.
@@ -159,10 +222,26 @@ public partial class AddInvoiceControl : ContentView
             return false;
         }
 
-        string? creditWarning = _invoiceService!.BuildCreditLimitWarningMessage(_customer!, amount);
+        decimal creditCheckAmount = _editingInvoice is null ? amount : amount - _editingInvoice.Total;
+        string? creditWarning = _invoiceService!.BuildCreditLimitWarningMessage(_customer!, creditCheckAmount);
         if (!await ConfirmCreditLimitIfExceededAsync(creditWarning))
         {
             return false;
+        }
+
+        if (_editingInvoice is not null)
+        {
+            var editedInvoice = new Invoice
+            {
+                Id = _editingInvoice.Id,
+                InvoiceNumber = _editingInvoice.InvoiceNumber,
+                CustomerId = _editingInvoice.CustomerId,
+                IssueDate = _editingInvoice.IssueDate,
+                Total = amount,
+                Notes = NotesEntry.Text
+            };
+
+            return await ExecuteSaveAsync(() => _invoiceService!.UpdateQuickAsync(editedInvoice));
         }
 
         var invoice = new Invoice
@@ -187,10 +266,27 @@ public partial class AddInvoiceControl : ContentView
             return false;
         }
 
-        string? creditWarning = _invoiceService!.BuildDetailedCreditLimitWarningMessage(_customer!, _items);
+        decimal newTotal = InvoiceItemCalculator.CalculateInvoiceTotal(_items);
+        decimal creditCheckAmount = _editingInvoice is null ? newTotal : newTotal - _editingInvoice.Total;
+        string? creditWarning = _invoiceService!.BuildCreditLimitWarningMessage(_customer!, creditCheckAmount);
         if (!await ConfirmCreditLimitIfExceededAsync(creditWarning))
         {
             return false;
+        }
+
+        if (_editingInvoice is not null)
+        {
+            var editedInvoice = new Invoice
+            {
+                Id = _editingInvoice.Id,
+                InvoiceNumber = _editingInvoice.InvoiceNumber,
+                CustomerId = _editingInvoice.CustomerId,
+                IssueDate = _editingInvoice.IssueDate,
+                Notes = NotesEntry.Text,
+                Items = new List<InvoiceItem>(_items)
+            };
+
+            return await ExecuteSaveAsync(() => _invoiceService!.UpdateDetailedAsync(editedInvoice));
         }
 
         var invoice = new Invoice
@@ -310,7 +406,7 @@ public partial class AddInvoiceControl : ContentView
         decimal grandTotal = 0m;
         foreach (InvoiceItem item in _items)
         {
-            decimal lineTotal = Math.Round(item.Quantity * item.UnitPrice, 0, MidpointRounding.AwayFromZero);
+            decimal lineTotal = InvoiceItemCalculator.CalculateLineTotal(item.Quantity, item.UnitPrice);
             grandTotal += lineTotal;
             ItemsRowsContainer.Children.Add(BuildItemRowView(item, lineTotal));
             ItemsRowsContainer.Children.Add(new BoxView { HeightRequest = 1, Color = GetColorResource("LightOutlineVariant") });
@@ -436,9 +532,140 @@ public partial class AddInvoiceControl : ContentView
 
     private void ResetItemInputs()
     {
+        _isApplyingSuggestion = true;
         ItemNameEntry.Text = string.Empty;
+        _isApplyingSuggestion = false;
+        ClearItemSuggestions();
         ItemQuantityEntry.Text = DefaultQuantityText;
         ItemPriceEntry.Text = DefaultPriceText;
+    }
+
+    private async void OnItemNameTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_isApplyingSuggestion || !_isDetailedMode || _invoiceService is null)
+        {
+            return;
+        }
+
+        string query = (e.NewTextValue ?? string.Empty).Trim();
+        int version = ++_suggestionVersion;
+
+        if (query.Length == 0)
+        {
+            ClearItemSuggestions();
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(SuggestionDebounceMs);
+            if (version != _suggestionVersion)
+            {
+                return;
+            }
+
+            List<(string ItemName, decimal LastUnitPrice)> suggestions =
+                await Task.Run(() => _invoiceService.SearchItemSuggestionsAsync(query));
+
+            if (version != _suggestionVersion)
+            {
+                return;
+            }
+
+            RenderItemSuggestions(suggestions);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"تعذّر جلب اقتراحات المنتجات: {ex.Message}");
+            ClearItemSuggestions();
+        }
+    }
+
+    private void RenderItemSuggestions(List<(string ItemName, decimal LastUnitPrice)> suggestions)
+    {
+        ItemSuggestionsContainer.Children.Clear();
+        if (suggestions.Count == 0)
+        {
+            ItemSuggestionsScrollView.IsVisible = false;
+            return;
+        }
+
+        Color chipBg = GetColorResource("LightSurfaceLowest");
+        Color chipStroke = GetColorResource("BrandTeal");
+        Color nameColor = GetColorResource("BrandNavy");
+        Color priceColor = GetColorResource("LightOnSurfaceVariant");
+
+        foreach ((string itemName, decimal lastPrice) in suggestions)
+        {
+            string priceText = Math.Round(lastPrice, 0, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.InvariantCulture);
+            var chip = new Border
+            {
+                BackgroundColor = chipBg,
+                Stroke = chipStroke,
+                StrokeThickness = 1,
+                StrokeShape = new RoundRectangle { CornerRadius = 10 },
+                Padding = new Thickness(10, 6),
+                Content = new HorizontalStackLayout
+                {
+                    Spacing = 5,
+                    VerticalOptions = LayoutOptions.Center,
+                    Children =
+                    {
+                        new Label
+                        {
+                            Text = itemName,
+                            FontFamily = "CairoBold",
+                            FontSize = 11.5,
+                            TextColor = nameColor,
+                            VerticalOptions = LayoutOptions.Center
+                        },
+                        new Label
+                        {
+                            Text = $"• {priceText}",
+                            FontFamily = "CairoSemiBold",
+                            FontSize = 10.5,
+                            TextColor = priceColor,
+                            VerticalOptions = LayoutOptions.Center
+                        }
+                    }
+                }
+            };
+
+            string capturedName = itemName;
+            decimal capturedPrice = lastPrice;
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => ApplyItemSuggestion(capturedName, capturedPrice);
+            chip.GestureRecognizers.Add(tap);
+
+            ItemSuggestionsContainer.Children.Add(chip);
+        }
+
+        ItemSuggestionsScrollView.IsVisible = true;
+    }
+
+    private void ApplyItemSuggestion(string itemName, decimal lastPrice)
+    {
+        _isApplyingSuggestion = true;
+        try
+        {
+            ItemNameEntry.Text = itemName;
+            string rawPrice = Math.Round(lastPrice, 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+            ItemPriceEntry.Text = DigitNormalizer.FormatAmountWithCommas(rawPrice);
+            ClearItemSuggestions();
+        }
+        finally
+        {
+            _isApplyingSuggestion = false;
+        }
+
+        ItemQuantityEntry.Focus();
+    }
+
+    private void ClearItemSuggestions()
+    {
+        _suggestionVersion++;
+        ItemSuggestionsContainer.Children.Clear();
+        ItemSuggestionsScrollView.IsVisible = false;
     }
 
     private void HideErrors()
@@ -463,8 +690,11 @@ public partial class AddInvoiceControl : ContentView
 
     private static bool TryParseDecimal(string? rawText, out decimal result)
     {
-        string normalized = DigitNormalizer.NormalizeToEnglishDigits((rawText ?? string.Empty).Trim());
-        return decimal.TryParse(normalized, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
+        string normalized = DigitNormalizer.NormalizeToEnglishDigits((rawText ?? string.Empty).Trim())
+            .Replace(',', '.')
+            .Replace('\u060C', '.')
+            .Replace('\u066B', '.');
+        return decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result);
     }
 
     private void InitializeIcons()
@@ -511,7 +741,7 @@ public partial class AddInvoiceControl : ContentView
     }
 
     /// <summary>
-    /// يستبقي الأرقام ونقطة عشرية واحدة فقط في نص الكمية.
+    /// يستبقي الأرقام وفاصلة عشرية واحدة فقط في نص الكمية (يدعم النقطة والفاصلة العربية والإنجليزية).
     /// </summary>
     private static string FilterDecimalDigits(string text)
     {
@@ -524,14 +754,31 @@ public partial class AddInvoiceControl : ContentView
             {
                 result.Append(character);
             }
-            else if (character == '.' && !hasDecimalPoint)
+            else if (!hasDecimalPoint && IsDecimalSeparator(character))
             {
-                result.Append(character);
+                result.Append('.');
                 hasDecimalPoint = true;
             }
         }
 
         return result.ToString();
+    }
+
+    private static bool IsDecimalSeparator(char character)
+    {
+        return character is '.' or ',' or '\u060C' or '\u066B';
+    }
+
+    private void OnQuickQuantityChipTapped(object? sender, TappedEventArgs e)
+    {
+        if (_isSaving || e.Parameter is not string qtyText)
+        {
+            return;
+        }
+
+        ItemErrorLabel.IsVisible = false;
+        ItemQuantityEntry.Text = qtyText;
+        ItemPriceEntry.Focus();
     }
 
     /// <summary>

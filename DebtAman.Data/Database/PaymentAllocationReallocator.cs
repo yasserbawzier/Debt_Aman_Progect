@@ -46,6 +46,29 @@ internal static class PaymentAllocationReallocator
         VALUES (@id, @bondId, @invoiceId, @amount, 0);
         """;
 
+    // استعلام حذف جميع التوزيعات النشطة لعميل محدد تمهيدًا لإعادة حساب توزيع FIFO من الصفر.
+    private const string DeleteActiveCustomerAllocationsSql = """
+        DELETE FROM "PaymentAllocations"
+        WHERE "IsDeleted" = 0
+          AND ("InvoiceId" IN (SELECT "id" FROM "Invoices" WHERE "CustomerId" = @customerId)
+            OR "PaymentBondId" IN (SELECT "id" FROM "PaymentBonds" WHERE "CustomerId" = @customerId));
+        """;
+
+    /// <summary>
+    /// يحذف جميع توزيعات السداد النشطة للعميل ثم يعيد توزيع سندات قبضه النشطة على فواتيره النشطة (FIFO)
+    /// داخل نفس المعاملة (Transaction). يُستخدم عند تعديل مبلغ أو تاريخ فاتورة أو سند قبض.
+    /// </summary>
+    public static async Task ResetAndReallocateCustomerAsync(SqliteTransaction transaction, string customerId)
+    {
+        await using var deleteCommand = transaction.Connection!.CreateCommand();
+        deleteCommand.Transaction = transaction;
+        deleteCommand.CommandText = DeleteActiveCustomerAllocationsSql;
+        deleteCommand.Parameters.AddWithValue("@customerId", customerId);
+        await deleteCommand.ExecuteNonQueryAsync();
+
+        await ReallocateAsync(transaction, customerId);
+    }
+
     /// <summary>
     /// يوزّع أي مبلغ غير موزّع في سندات قبض العميل النشطة على فواتيره المفتوحة (الأقدم أولًا) داخل المعاملة الحالية.
     /// </summary>

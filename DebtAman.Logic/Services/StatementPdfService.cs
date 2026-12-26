@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Models;
 
 namespace DebtAman.Logic.Services;
@@ -38,7 +39,7 @@ public class StatementPdfService
     /// </summary>
     public string BuildStatementHtml(StatementPdfData data, string? cairoRegularBase64 = null, string? cairoBoldBase64 = null)
     {
-        List<StatementRowEntry> allRows = BuildRowsWithRunningBalance(data.Transactions);
+        List<StatementRowEntry> allRows = BuildRowsWithRunningBalance(data.Transactions, data.IsUnpaidOnly);
         List<List<StatementRowEntry>> pages = PaginateRows(allRows);
         string logoDataUri = BuildLogoDataUri(data.LogoBytes);
 
@@ -55,7 +56,7 @@ public class StatementPdfService
         string? cairoRegularBase64 = null,
         string? cairoBoldBase64 = null)
     {
-        List<StatementRowEntry> allRows = BuildRowsWithRunningBalance(data.Transactions);
+        List<StatementRowEntry> allRows = BuildRowsWithRunningBalance(data.Transactions, data.IsUnpaidOnly);
         string logoDataUri = BuildLogoDataUri(data.LogoBytes);
         string timestamp = data.GeneratedAt.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
 
@@ -125,7 +126,7 @@ public class StatementPdfService
 
         int fromNumber = partRows.Count > 0 ? startIndex + 1 : 0;
         int toNumber = startIndex + partRows.Count;
-        string displayTitle = totalParts > 1 ? $"كشف الحساب — الجزء {partNumber}" : "كشف حساب العميل";
+        string displayTitle = totalParts > 1 ? $"كشف الحساب — الجزء {partNumber}" : AccountTypeLabels.StatementTitle(data.AccountType);
         string subtitle = partRows.Count > 0
             ? $"{partRows.Count} حركة ({fromNumber} – {toNumber}) • {pages.Count} صفحات"
             : "لا توجد حركات في هذه الفترة";
@@ -157,7 +158,9 @@ public class StatementPdfService
         }
 
         decimal partInvoices = partRows.Where(r => r.IsInvoice).Sum(r => r.Item.Amount);
-        decimal partPayments = partRows.Where(r => !r.IsInvoice).Sum(r => r.Item.Amount);
+        decimal partPayments = source.IsUnpaidOnly
+            ? partRows.Where(r => r.IsInvoice).Sum(r => r.Item.SettledAmount)
+            : partRows.Where(r => !r.IsInvoice).Sum(r => r.Item.Amount);
         decimal endingBalance = partRows.Count > 0 ? partRows[^1].RunningBalance : source.NetBalance;
 
         return new StatementPdfData
@@ -166,6 +169,7 @@ public class StatementPdfService
             StorePhone = source.StorePhone,
             CustomerName = source.CustomerName,
             CustomerPhone = source.CustomerPhone,
+            AccountType = source.AccountType,
             PeriodFromText = source.PeriodFromText,
             PeriodToText = source.PeriodToText,
             IsUnpaidOnly = source.IsUnpaidOnly,
@@ -257,8 +261,9 @@ public class StatementPdfService
 
     /// <summary>
     /// يحسب الرصيد التراكمي لكل حركة بالترتيب من الأقدم للأحدث قبل تقسيم الصفحات.
+    /// في وضع «الفواتير غير المسددة فقط» يضيف المتبقي الفعلي من كل فاتورة (القيمة − المسدّد جزئيًا).
     /// </summary>
-    private static List<StatementRowEntry> BuildRowsWithRunningBalance(List<TransactionItem> transactions)
+    private static List<StatementRowEntry> BuildRowsWithRunningBalance(List<TransactionItem> transactions, bool isUnpaidOnly)
     {
         var rows = new List<StatementRowEntry>(transactions.Count);
         decimal runningBalance = 0m;
@@ -266,7 +271,15 @@ public class StatementPdfService
         foreach (TransactionItem item in transactions)
         {
             bool isInvoice = item.Type == TransactionType.Invoice;
-            runningBalance += isInvoice ? item.Amount : -item.Amount;
+            if (isUnpaidOnly && isInvoice)
+            {
+                runningBalance += Math.Max(0m, item.Amount - item.SettledAmount);
+            }
+            else
+            {
+                runningBalance += isInvoice ? item.Amount : -item.Amount;
+            }
+
             rows.Add(new StatementRowEntry(item, isInvoice, runningBalance));
         }
 
@@ -336,7 +349,7 @@ public class StatementPdfService
         }
 
         // 3. جدول الحركات (مع تكرار أسماء الأعمدة في بداية كل صفحة).
-        AppendTransactionsTable(sb, pageRows, data.DetailedInvoiceSummaries, isFirstPage);
+        AppendTransactionsTable(sb, pageRows, data.DetailedInvoiceSummaries, isFirstPage, data.AccountType, data.IsUnpaidOnly);
 
         // 4. في الصفحة الأخيرة فقط: بطاقة الملخص الختامي (إجمالي الفواتير والسداد والرصيد المستحق).
         if (isLastPage)
@@ -397,13 +410,18 @@ public class StatementPdfService
         sb.AppendLine($"      <div class=\"banner-date\">تاريخ الإصدار: {data.GeneratedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} &bull; {data.GeneratedAt.ToString("HH:mm", CultureInfo.InvariantCulture)}</div>");
         sb.AppendLine("    </div>");
 
-        // بطاقتا بيانات العميل وفترة الكشف.
+        // بطاقتا بيانات العميل/المورد وفترة الكشف.
+        bool isSupplier = data.AccountType == CustomerAccountType.Supplier;
+        string cardTitle = isSupplier ? "بيانات المورد" : "بيانات العميل";
+        string nameLabel = isSupplier ? "اسم المورد" : "اسم العميل";
+        string phoneLabel = isSupplier ? "رقم المورد" : "رقم العميل";
+
         sb.AppendLine("    <div class=\"cards-row\">");
         sb.AppendLine("      <div class=\"info-card\">");
-        sb.AppendLine("        <div class=\"card-title\">بيانات العميل</div>");
+        sb.AppendLine($"        <div class=\"card-title\">{cardTitle}</div>");
         sb.AppendLine("        <div class=\"customer-grid\">");
-        sb.AppendLine($"          <div><div class=\"field-label\">اسم العميل</div><div class=\"field-value\">{Escape(data.CustomerName)}</div></div>");
-        sb.AppendLine($"          <div><div class=\"field-label\">رقم العميل</div><div class=\"field-value\" style=\"direction:ltr;\">{Escape(string.IsNullOrWhiteSpace(data.CustomerPhone) ? "—" : data.CustomerPhone)}</div></div>");
+        sb.AppendLine($"          <div><div class=\"field-label\">{nameLabel}</div><div class=\"field-value\">{Escape(data.CustomerName)}</div></div>");
+        sb.AppendLine($"          <div><div class=\"field-label\">{phoneLabel}</div><div class=\"field-value\" style=\"direction:ltr;\">{Escape(string.IsNullOrWhiteSpace(data.CustomerPhone) ? "—" : data.CustomerPhone)}</div></div>");
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
 
@@ -433,16 +451,26 @@ public class StatementPdfService
         StringBuilder sb,
         List<StatementRowEntry> pageRows,
         Dictionary<string, string> detailedSummaries,
-        bool isFirstPage)
+        bool isFirstPage,
+        CustomerAccountType accountType,
+        bool isUnpaidOnly)
     {
         string wrapClass = isFirstPage ? "table-wrap" : "table-wrap cont-table";
+        int colCount = isUnpaidOnly ? 6 : 5;
         sb.AppendLine($"    <div class=\"{wrapClass}\"><table>");
-        sb.AppendLine("      <thead><tr><th style=\"width:16%;\">رقم الحركة</th><th style=\"width:15%;\">التاريخ</th><th>البيان</th><th style=\"width:17%;\">المبلغ</th><th style=\"width:18%;\">الرصيد الحالي</th></tr></thead>");
+        if (isUnpaidOnly)
+        {
+            sb.AppendLine("      <thead><tr><th style=\"width:14%;\">رقم الحركة</th><th style=\"width:13%;\">التاريخ</th><th>البيان</th><th style=\"width:14%;\">قيمة الفاتورة</th><th style=\"width:13%;\">المسدّد</th><th style=\"width:18%;\">الرصيد الحالي</th></tr></thead>");
+        }
+        else
+        {
+            sb.AppendLine("      <thead><tr><th style=\"width:16%;\">رقم الحركة</th><th style=\"width:14%;\">التاريخ</th><th>البيان</th><th style=\"width:16%;\">المبلغ</th><th style=\"width:20%;\">الرصيد الحالي</th></tr></thead>");
+        }
         sb.AppendLine("      <tbody>");
 
         if (pageRows.Count == 0)
         {
-            sb.AppendLine("        <tr><td colspan=\"5\" class=\"empty-row\">لا توجد حركات ضمن هذه الفترة.</td></tr>");
+            sb.AppendLine($"        <tr><td colspan=\"{colCount}\" class=\"empty-row\">لا توجد حركات ضمن هذه الفترة.</td></tr>");
         }
         else
         {
@@ -455,13 +483,24 @@ public class StatementPdfService
                 string dateText = item.IssueDate.Length >= 10 ? item.IssueDate[..10] : item.IssueDate;
                 string descHtml = BuildDescriptionHtml(item, entry.IsInvoice, detailedSummaries);
                 string balColor = GetBalanceHexColor(entry.RunningBalance);
+                string dirLabel = AccountTypeLabels.BalanceDirectionWord(entry.RunningBalance, accountType);
+                string balanceText = string.IsNullOrEmpty(dirLabel)
+                    ? $"{Math.Abs(entry.RunningBalance):N0} {CurrencySuffix}"
+                    : $"{Math.Abs(entry.RunningBalance):N0} {CurrencySuffix} {dirLabel}";
 
                 sb.AppendLine("        <tr>");
                 sb.AppendLine($"          <td><span class=\"{pillClass}\">{codeText}</span></td>");
                 sb.AppendLine($"          <td style=\"direction:ltr;\">{Escape(dateText)}</td>");
                 sb.AppendLine($"          <td class=\"desc-col\">{descHtml}</td>");
                 sb.AppendLine($"          <td class=\"{amtClass}\">{item.Amount:N0} {CurrencySuffix}</td>");
-                sb.AppendLine($"          <td style=\"font-weight:700;color:{balColor};\">{Math.Abs(entry.RunningBalance):N0} {CurrencySuffix}</td>");
+                if (isUnpaidOnly)
+                {
+                    string paidHtml = item.SettledAmount > 0m
+                        ? $"<td class=\"amt-rc\">{item.SettledAmount:N0} {CurrencySuffix}</td>"
+                        : "<td style=\"color:#94A3B8;\">0 ر.ي</td>";
+                    sb.AppendLine($"          {paidHtml}");
+                }
+                sb.AppendLine($"          <td style=\"font-weight:700;color:{balColor};\">{balanceText}</td>");
                 sb.AppendLine("        </tr>");
             }
         }
@@ -471,11 +510,18 @@ public class StatementPdfService
 
     private static void AppendSummaryCard(StringBuilder sb, StatementPdfData data)
     {
-        string netLabel = data.NetBalance > 0m
-            ? "الرصيد المتبقي المستحق"
-            : data.NetBalance < 0m
-                ? "رصيد دائن للعميل"
-                : "الحساب مسدّد بالكامل";
+        bool isSupplier = data.AccountType == CustomerAccountType.Supplier;
+        string netLabel = isSupplier
+            ? (data.NetBalance > 0m
+                ? "الرصيد المستحق للمورد"
+                : data.NetBalance < 0m
+                    ? "رصيد على المورد"
+                    : "الحساب مسدّد بالكامل")
+            : (data.NetBalance > 0m
+                ? "الرصيد المتبقي المستحق"
+                : data.NetBalance < 0m
+                    ? "رصيد دائن للعميل"
+                    : "الحساب مسدّد بالكامل");
 
         string netColor = GetBalanceHexColor(data.NetBalance);
 

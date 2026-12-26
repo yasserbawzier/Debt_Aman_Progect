@@ -1,5 +1,6 @@
 using Debt_Aman_Project.Helpers;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 
 namespace Debt_Aman_Project.Controls;
 
@@ -22,6 +23,9 @@ public partial class PaymentBondDetailsControl : ContentView
 
     /// <summary>حدث عند الضغط على «إرسال رسالة SMS».</summary>
     public event EventHandler<TransactionItem>? SmsClicked;
+
+    /// <summary>حدث عند الضغط على «تعديل».</summary>
+    public event EventHandler<TransactionItem>? EditClicked;
 
     /// <summary>حدث عند الضغط على «حذف».</summary>
     public event EventHandler<TransactionItem>? DeleteClicked;
@@ -47,6 +51,10 @@ public partial class PaymentBondDetailsControl : ContentView
     {
         _currentBond = bondTransaction;
 
+        TitleLabel.Text = $"تفاصيل {AccountTypeLabels.BondDefinite(bondTransaction.AccountType)}";
+        SubtitleLabel.Text = $"{AccountTypeLabels.BondIndefinite(bondTransaction.AccountType)} مالي معتمد";
+        AccountNameFieldLabel.Text = AccountTypeLabels.NameField(bondTransaction.AccountType);
+        AccountPhoneFieldLabel.Text = AccountTypeLabels.PhoneField(bondTransaction.AccountType);
         BondCodeLabel.Text = $"#RC-{bondTransaction.Number}";
         AmountLabel.Text = $"{bondTransaction.Amount:N0} {CurrencySuffix}";
         CustomerNameLabel.Text = bondTransaction.CustomerName;
@@ -71,6 +79,7 @@ public partial class PaymentBondDetailsControl : ContentView
         NotesIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
         WhatsAppIconPath.Data = IconGeometryHelper.GetGeometry("Icon_WhatsApp");
         SmsIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Notes");
+        EditIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Edit");
         DeleteIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Delete");
     }
 
@@ -82,6 +91,11 @@ public partial class PaymentBondDetailsControl : ContentView
     private void OnSmsTapped(object? sender, TappedEventArgs e)
     {
         if (_currentBond is not null) SmsClicked?.Invoke(this, _currentBond);
+    }
+
+    private void OnEditTapped(object? sender, TappedEventArgs e)
+    {
+        if (_currentBond is not null) EditClicked?.Invoke(this, _currentBond);
     }
 
     private void OnDeleteTapped(object? sender, TappedEventArgs e)

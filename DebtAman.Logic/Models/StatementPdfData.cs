@@ -23,6 +23,11 @@ public class StatementPdfData
     public string CustomerName { get; set; } = string.Empty;
 
     /// <summary>
+    /// نوع الحساب صاحب الكشف (عميل أو مورد) لضبط المسميات داخل التقرير.
+    /// </summary>
+    public CustomerAccountType AccountType { get; set; } = CustomerAccountType.Customer;
+
+    /// <summary>
     /// رقم هاتف العميل.
     /// </summary>
     public string CustomerPhone { get; set; } = string.Empty;

@@ -12,17 +12,63 @@
         <!-- 1. كنترول الترويسة العلوية (الشعار + العنوان + عدد العملاء) -->
         <controls:PageHeaderControl x:Name="HeaderControl" Grid.Row="0" />
 
-        <!-- 2. المحتوى الرئيسي: كنترول البحث + شريط الفلترة + قائمة بطاقات العملاء -->
-        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*" Padding="16,14,16,0" RowSpacing="10">
+        <!-- 2. المحتوى الرئيسي: مبدّل العملاء/الموردين + البحث + شريط الفلترة + قائمة البطاقات -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*" Padding="16,12,16,0" RowSpacing="10">
+
+            <!-- زران متصلان للتبديل بين العملاء (الافتراضي) والموردين -->
+            <Border Grid.Row="0"
+                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 14"
+                    Padding="4">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                    <Border x:Name="CustomersSegmentButton"
+                            Grid.Column="0"
+                            BackgroundColor="{StaticResource BrandNavy}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10"
+                            HeightRequest="38">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnCustomersSegmentTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="CustomersSegmentLabel"
+                               Text="العملاء"
+                               FontFamily="CairoBold"
+                               FontSize="13.5"
+                               TextColor="{StaticResource White}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+
+                    <Border x:Name="SuppliersSegmentButton"
+                            Grid.Column="1"
+                            BackgroundColor="Transparent"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10"
+                            HeightRequest="38">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnSuppliersSegmentTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="SuppliersSegmentLabel"
+                               Text="الموردين"
+                               FontFamily="CairoBold"
+                               FontSize="13.5"
+                               TextColor="{StaticResource LightOnSurface}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+                </Grid>
+            </Border>
 
             <!-- كنترول شريط البحث (يبحث في قاعدة البيانات عند ضغط Enter أو أيقونة البحث) -->
             <controls:SearchBarControl x:Name="CustomerSearchControl"
-                                       Grid.Row="0"
+                                       Grid.Row="1"
                                        SearchSubmitted="OnSearchSubmitted"
                                        SearchCleared="OnSearchCleared" />
 
-            <!-- شريط فلاتر العملاء (الكل / الأعلى ديناً / له فلوس / متأخرون +30 يوم) -->
-            <ScrollView Grid.Row="1"
+            <!-- شريط الفلاتر (الكل / الأعلى ديناً / له فلوس / متأخرون +30 يوم) -->
+            <ScrollView Grid.Row="2"
                         Orientation="Horizontal"
                         HorizontalScrollBarVisibility="Never"
                         VerticalScrollBarVisibility="Never">
@@ -93,9 +139,9 @@
                 </HorizontalStackLayout>
             </ScrollView>
 
-            <!-- قائمة العملاء مع التحميل التلقائي بالدفعات (20 عميلًا في كل دفعة) بدون شريط تمرير -->
+            <!-- قائمة العملاء/الموردين مع التحميل التلقائي بالدفعات (20 سجلًا في كل دفعة) بدون شريط تمرير -->
             <CollectionView x:Name="CustomersCollectionView"
-                            Grid.Row="2"
+                            Grid.Row="3"
                             SelectionMode="None"
                             VerticalScrollBarVisibility="Never"
                             HorizontalScrollBarVisibility="Never"
@@ -107,12 +153,14 @@
 
                 <CollectionView.EmptyView>
                     <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Padding="24" Spacing="6">
-                        <Label Text="لا يوجد عملاء لعرضهم حاليًا"
+                        <Label x:Name="EmptyTitleLabel"
+                               Text="لا يوجد عملاء لعرضهم حاليًا"
                                FontFamily="CairoBold"
                                FontSize="16"
                                TextColor="{StaticResource LightOnSurfaceVariant}"
                                HorizontalTextAlignment="Center" />
-                        <Label Text="اضغط على زر الإضافة بالأسفل لتسجيل أول عميل"
+                        <Label x:Name="EmptySubtitleLabel"
+                               Text="اضغط على زر الإضافة بالأسفل لتسجيل أول عميل"
                                FontFamily="CairoRegular"
                                FontSize="13"
                                TextColor="{StaticResource LightOutline}"
@@ -179,7 +227,7 @@
                           Fill="{StaticResource BrandTeal}"
                           Aspect="Uniform"
                           HorizontalOptions="Center" />
-                    <Label Text="العملاء"
+                    <Label Text="دفتر الديون"
                            FontFamily="CairoSemiBold"
                            FontSize="11"
                            TextColor="{StaticResource BrandTeal}"

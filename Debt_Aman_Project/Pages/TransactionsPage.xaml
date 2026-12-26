@@ -12,8 +12,8 @@
         <!-- 1. كنترول الترويسة العلوية (معاد استخدامه من شاشة العملاء) -->
         <controls:PageHeaderControl x:Name="HeaderControl" Grid.Row="0" />
 
-        <!-- 2. المحتوى الرئيسي: كنترول البحث + قائمة الحركات الموحّدة -->
-        <Grid Grid.Row="1" RowDefinitions="Auto,*" Padding="16,16,16,0" RowSpacing="14">
+        <!-- 2. المحتوى الرئيسي: كنترول البحث + فلتر الكل/العملاء/الموردين + قائمة الحركات الموحّدة -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*" Padding="16,14,16,0" RowSpacing="10">
 
             <!-- كنترول شريط البحث (يبحث في قاعدة البيانات عند ضغط Enter أو أيقونة البحث) -->
             <controls:SearchBarControl x:Name="TransactionsSearchControl"
@@ -21,9 +21,73 @@
                                        SearchSubmitted="OnSearchSubmitted"
                                        SearchCleared="OnSearchCleared" />
 
+            <!-- شريط فلترة الحركات: الكل / العملاء / الموردين -->
+            <Border Grid.Row="1"
+                    BackgroundColor="{StaticResource LightSurfaceContainer}"
+                    Stroke="{StaticResource LightOutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 14"
+                    Padding="4">
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                    <Border x:Name="AllAccountsFilterButton"
+                            Grid.Column="0"
+                            BackgroundColor="{StaticResource BrandNavy}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10"
+                            HeightRequest="36">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnAllAccountsFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="AllAccountsFilterLabel"
+                               Text="الكل"
+                               FontFamily="CairoBold"
+                               FontSize="12.5"
+                               TextColor="{StaticResource White}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+
+                    <Border x:Name="CustomersOnlyFilterButton"
+                            Grid.Column="1"
+                            BackgroundColor="Transparent"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10"
+                            HeightRequest="36">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnCustomersOnlyFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="CustomersOnlyFilterLabel"
+                               Text="العملاء"
+                               FontFamily="CairoBold"
+                               FontSize="12.5"
+                               TextColor="{StaticResource LightOnSurface}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+
+                    <Border x:Name="SuppliersOnlyFilterButton"
+                            Grid.Column="2"
+                            BackgroundColor="Transparent"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10"
+                            HeightRequest="36">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnSuppliersOnlyFilterTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="SuppliersOnlyFilterLabel"
+                               Text="الموردين"
+                               FontFamily="CairoBold"
+                               FontSize="12.5"
+                               TextColor="{StaticResource LightOnSurface}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                    </Border>
+                </Grid>
+            </Border>
+
             <!-- قائمة الحركات الموحّدة (20 حركة في كل دفعة) بدون شريط تمرير -->
             <CollectionView x:Name="TransactionsCollectionView"
-                            Grid.Row="1"
+                            Grid.Row="2"
                             SelectionMode="None"
                             VerticalScrollBarVisibility="Never"
                             HorizontalScrollBarVisibility="Never"
@@ -40,7 +104,7 @@
                                FontSize="16"
                                TextColor="{StaticResource LightOnSurfaceVariant}"
                                HorizontalTextAlignment="Center" />
-                        <Label Text="أضف فاتورة أو سند قبض لأي عميل لتظهر هنا فورًا"
+                        <Label Text="أضف فاتورة أو سند قبض لأي عميل أو مورد لتظهر هنا فورًا"
                                FontFamily="CairoRegular"
                                FontSize="13"
                                TextColor="{StaticResource LightOutline}"
@@ -80,7 +144,7 @@
                           Fill="{StaticResource LightOnSurfaceVariant}"
                           Aspect="Uniform"
                           HorizontalOptions="Center" />
-                    <Label Text="العملاء"
+                    <Label Text="دفتر الديون"
                            FontFamily="CairoSemiBold"
                            FontSize="11"
                            TextColor="{StaticResource LightOnSurfaceVariant}"
