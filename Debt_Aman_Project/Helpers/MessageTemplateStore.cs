@@ -1,4 +1,5 @@
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Services;
 
 namespace Debt_Aman_Project.Helpers;
@@ -38,15 +39,14 @@ public static class MessageTemplateStore
     /// </summary>
     public static string GetReceiptTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        if (accountType == CustomerAccountType.Supplier)
-        {
-            return Preferences.Default.Get(SupplierReceiptTemplateKey, MessageTemplateService.DefaultSupplierReceiptTemplate);
-        }
+        string template = accountType == CustomerAccountType.Supplier
+            ? Preferences.Default.Get(SupplierReceiptTemplateKey, MessageTemplateService.DefaultSupplierReceiptTemplate)
+            : GetUpgradedTemplate(
+                ReceiptTemplateKey,
+                MessageTemplateService.DefaultReceiptTemplate,
+                MessageTemplateService.LegacySingleLineReceiptTemplate);
 
-        return GetUpgradedTemplate(
-            ReceiptTemplateKey,
-            MessageTemplateService.DefaultReceiptTemplate,
-            MessageTemplateService.LegacySingleLineReceiptTemplate);
+        return CurrencyHelper.ApplyActiveSymbol(template);
     }
 
     /// <summary>
@@ -54,15 +54,14 @@ public static class MessageTemplateStore
     /// </summary>
     public static string GetInvoiceTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        if (accountType == CustomerAccountType.Supplier)
-        {
-            return Preferences.Default.Get(SupplierInvoiceTemplateKey, MessageTemplateService.DefaultSupplierInvoiceTemplate);
-        }
+        string template = accountType == CustomerAccountType.Supplier
+            ? Preferences.Default.Get(SupplierInvoiceTemplateKey, MessageTemplateService.DefaultSupplierInvoiceTemplate)
+            : GetUpgradedTemplate(
+                InvoiceTemplateKey,
+                MessageTemplateService.DefaultInvoiceTemplate,
+                MessageTemplateService.LegacySingleLineInvoiceTemplate);
 
-        return GetUpgradedTemplate(
-            InvoiceTemplateKey,
-            MessageTemplateService.DefaultInvoiceTemplate,
-            MessageTemplateService.LegacySingleLineInvoiceTemplate);
+        return CurrencyHelper.ApplyActiveSymbol(template);
     }
 
     /// <summary>
@@ -70,15 +69,14 @@ public static class MessageTemplateStore
     /// </summary>
     public static string GetCustomerTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        if (accountType == CustomerAccountType.Supplier)
-        {
-            return Preferences.Default.Get(SupplierCustomerTemplateKey, MessageTemplateService.DefaultSupplierCustomerTemplate);
-        }
+        string template = accountType == CustomerAccountType.Supplier
+            ? Preferences.Default.Get(SupplierCustomerTemplateKey, MessageTemplateService.DefaultSupplierCustomerTemplate)
+            : GetUpgradedTemplate(
+                CustomerTemplateKey,
+                MessageTemplateService.DefaultCustomerTemplate,
+                MessageTemplateService.LegacySingleLineCustomerTemplate);
 
-        return GetUpgradedTemplate(
-            CustomerTemplateKey,
-            MessageTemplateService.DefaultCustomerTemplate,
-            MessageTemplateService.LegacySingleLineCustomerTemplate);
+        return CurrencyHelper.ApplyActiveSymbol(template);
     }
 
     /// <summary>
@@ -86,18 +84,17 @@ public static class MessageTemplateStore
     /// </summary>
     public static string GetStatementTemplate(CustomerAccountType accountType = CustomerAccountType.Customer)
     {
-        if (accountType == CustomerAccountType.Supplier)
-        {
-            return GetUpgradedTemplate(
+        string template = accountType == CustomerAccountType.Supplier
+            ? GetUpgradedTemplate(
                 SupplierStatementTemplateKey,
                 MessageTemplateService.DefaultSupplierStatementTemplate,
-                MessageTemplateService.LegacySupplierStatementTemplate);
-        }
+                MessageTemplateService.LegacySupplierStatementTemplate)
+            : GetUpgradedTemplate(
+                StatementTemplateKey,
+                MessageTemplateService.DefaultCustomerStatementTemplate,
+                MessageTemplateService.LegacyCustomerStatementTemplate);
 
-        return GetUpgradedTemplate(
-            StatementTemplateKey,
-            MessageTemplateService.DefaultCustomerStatementTemplate,
-            MessageTemplateService.LegacyCustomerStatementTemplate);
+        return CurrencyHelper.ApplyActiveSymbol(template);
     }
 
     /// <summary>

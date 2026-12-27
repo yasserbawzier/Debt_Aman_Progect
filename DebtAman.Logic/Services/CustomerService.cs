@@ -354,14 +354,14 @@ public class CustomerService
         if (customer.Balance > 0m)
         {
             string phrase = isSupplier ? "لك رصيد" : "عليك رصيد";
-            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، {phrase} {displayAmount:N0} ر.ي. شكراً لتعاملكم معنا.";
+            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، {phrase} {displayAmount:N0} {CurrencyHelper.Symbol}. شكراً لتعاملكم معنا.";
         }
 
         // رصيد سالب يعني للعميل مبلغ دائن لدينا، وعلى المورد مبلغ مستحق لنا.
         if (customer.Balance < 0m)
         {
             string phrase = isSupplier ? "عليك رصيد" : "لك رصيد";
-            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، {phrase} {displayAmount:N0} ر.ي. شكراً لتعاملكم معنا.";
+            return $"مرحباً {customer.Name}، كيف حالك؟ معك متجر {safeStoreName}، {phrase} {displayAmount:N0} {CurrencyHelper.Symbol}. شكراً لتعاملكم معنا.";
         }
 
         // رصيد صفر يعني الحساب مسدّد بالكامل.

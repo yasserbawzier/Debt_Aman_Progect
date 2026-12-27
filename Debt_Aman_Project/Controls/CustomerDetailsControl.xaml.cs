@@ -11,7 +11,7 @@ namespace Debt_Aman_Project.Controls;
 public partial class CustomerDetailsControl : ContentView
 {
     // نصوص العملة والبدائل المعتمدة (الريال اليمني).
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
     private const string NoPhoneText = "بدون رقم هاتف";
 
     // ألوان الجانب الأيمن الغامق لبطاقة الرصيد حسب الحالة.

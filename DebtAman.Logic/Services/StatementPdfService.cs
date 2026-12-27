@@ -14,7 +14,7 @@ namespace DebtAman.Logic.Services;
 /// </summary>
 public class StatementPdfService
 {
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
 
     // بيانات الترويج والتواصل الخاصة بالتطبيق في رأس كشف الحساب (الرابط، رقم التواصل، ومسار باركود QR متجهي).
     private const string AppWebsiteUrl = "https://debtaman.com/";
@@ -497,7 +497,7 @@ public class StatementPdfService
                 {
                     string paidHtml = item.SettledAmount > 0m
                         ? $"<td class=\"amt-rc\">{item.SettledAmount:N0} {CurrencySuffix}</td>"
-                        : "<td style=\"color:#94A3B8;\">0 ر.ي</td>";
+                        : $"<td style=\"color:#94A3B8;\">0 {CurrencySuffix}</td>";
                     sb.AppendLine($"          {paidHtml}");
                 }
                 sb.AppendLine($"          <td style=\"font-weight:700;color:{balColor};\">{balanceText}</td>");

@@ -189,7 +189,8 @@
                                                        VerticalTextAlignment="Center"
                                                        Completed="OnAmountCompleted" />
 
-                                                <Label Grid.Column="1"
+                                                <Label x:Name="AmountCurrencyLabel"
+                                                       Grid.Column="1"
                                                        Text="ر.ي"
                                                        FontFamily="CairoBold"
                                                        FontSize="13"

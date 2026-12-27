@@ -60,6 +60,7 @@ public partial class AddPaymentBondControl : ContentView
         HeroTitleLabel.Text = isSupplier ? "سند سداد جديد" : "سند قبض جديد";
         HeroSubtitleLabel.Text = isSupplier ? "سجّل المبلغ المسدّد وأضف بيانات السند" : "سجّل المبلغ المستلم وأضف بيانات السند";
         AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        AmountCurrencyLabel.Text = CurrencyHelper.Symbol;
         SaveButtonLabel.Text = "حفظ";
         CustomerNameLabel.Text = customer.Name;
 
@@ -89,6 +90,7 @@ public partial class AddPaymentBondControl : ContentView
         HeroTitleLabel.Text = "تعديل السند";
         HeroSubtitleLabel.Text = "عدّل مبلغ أو ملاحظات السند ثم احفظ التعديلات";
         AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        AmountCurrencyLabel.Text = CurrencyHelper.Symbol;
         SaveButtonLabel.Text = "حفظ التعديل";
         CustomerNameLabel.Text = customer.Name;
         AmountEntry.Text = Math.Round(existingBond.Amount, 0, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.InvariantCulture);

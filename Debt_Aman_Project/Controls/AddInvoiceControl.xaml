@@ -250,7 +250,8 @@
                                                    VerticalTextAlignment="Center"
                                                    Completed="OnQuickAmountCompleted" />
 
-                                            <Label Grid.Column="1"
+                                            <Label x:Name="QuickAmountCurrencyLabel"
+                                                   Grid.Column="1"
                                                    Text="ر.ي"
                                                    FontFamily="CairoBold"
                                                    FontSize="13"
@@ -388,7 +389,8 @@
                                                                Focused="OnNumericDefaultEntryFocused"
                                                                Unfocused="OnPriceEntryUnfocused"
                                                                Completed="OnItemPriceCompleted" />
-                                                        <Label Grid.Column="1"
+                                                        <Label x:Name="ItemPriceCurrencyLabel"
+                                                               Grid.Column="1"
                                                                Text="ر.ي"
                                                                FontFamily="CairoBold"
                                                                FontSize="12"

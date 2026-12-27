@@ -37,12 +37,13 @@ public static class InvoiceItemCalculator
     /// - للكسور أقل من 1: «0.25 = 300 ر.ي» (سعر مباشر بدون ضرب).
     /// - لـ 1 فأكثر: «2 × 3,500 = 7,000 ر.ي».
     /// </summary>
-    public static string FormatLineOperation(decimal quantity, decimal unitPrice, string currencySuffix = "ر.ي")
+    public static string FormatLineOperation(decimal quantity, decimal unitPrice, string? currencySuffix = null)
     {
+        string symbol = string.IsNullOrWhiteSpace(currencySuffix) ? CurrencyHelper.Symbol : currencySuffix;
         decimal lineTotal = CalculateLineTotal(quantity, unitPrice);
         return IsDirectPriceQuantity(quantity)
-            ? $"{quantity:0.##} = {lineTotal:N0} {currencySuffix}"
-            : $"{quantity:0.##} × {unitPrice:N0} = {lineTotal:N0} {currencySuffix}";
+            ? $"{quantity:0.##} = {lineTotal:N0} {symbol}"
+            : $"{quantity:0.##} × {unitPrice:N0} = {lineTotal:N0} {symbol}";
     }
 
     /// <summary>

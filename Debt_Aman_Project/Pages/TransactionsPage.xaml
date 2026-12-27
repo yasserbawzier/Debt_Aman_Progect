@@ -22,7 +22,8 @@
                                        SearchCleared="OnSearchCleared" />
 
             <!-- شريط فلترة الحركات: الكل / العملاء / الموردين -->
-            <Border Grid.Row="1"
+            <Border x:Name="AccountTypeFilterBorder"
+                    Grid.Row="1"
                     BackgroundColor="{StaticResource LightSurfaceContainer}"
                     Stroke="{StaticResource LightOutlineVariant}"
                     StrokeThickness="1"

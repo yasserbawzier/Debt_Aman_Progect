@@ -21,6 +21,7 @@ public partial class RegisterPage : ContentPage
 
     // علم يمنع تكرار استدعاء الحفظ عند الضغط المزدوج السريع.
     private bool _isSubmitting;
+    private string _selectedCurrencyCode = CurrencyHelper.YemeniRialCode;
 
     /// <summary>
     /// يهيئ شاشة التسجيل ويحمّل مسارات الأيقونات من قاموس الموارد.
@@ -136,6 +137,27 @@ public partial class RegisterPage : ContentPage
         Dispatcher.Dispatch(() => PasswordEntry.Focus());
     }
 
+    private void OnYerCurrencyTapped(object? sender, TappedEventArgs e) => SelectCurrency(CurrencyHelper.YemeniRialCode);
+
+    private void OnSarCurrencyTapped(object? sender, TappedEventArgs e) => SelectCurrency(CurrencyHelper.SaudiRiyalCode);
+
+    private void SelectCurrency(string currencyCode)
+    {
+        _selectedCurrencyCode = currencyCode;
+        bool isSar = string.Equals(currencyCode, CurrencyHelper.SaudiRiyalCode, StringComparison.OrdinalIgnoreCase);
+
+        Color activeBg = Application.Current?.Resources.TryGetValue("BrandNavy", out object? bg) == true && bg is Color cBg ? cBg : Colors.DarkBlue;
+        Color inactiveFg = Application.Current?.Resources.TryGetValue("LightOnSurfaceVariant", out object? fg) == true && fg is Color cFg ? cFg : Colors.Gray;
+
+        YerCurrencyButton.BackgroundColor = isSar ? Colors.Transparent : activeBg;
+        YerCurrencyLabel.TextColor = isSar ? inactiveFg : Colors.White;
+        YerCurrencyLabel.FontFamily = isSar ? "CairoSemiBold" : "CairoBold";
+
+        SarCurrencyButton.BackgroundColor = isSar ? activeBg : Colors.Transparent;
+        SarCurrencyLabel.TextColor = isSar ? Colors.White : inactiveFg;
+        SarCurrencyLabel.FontFamily = isSar ? "CairoBold" : "CairoSemiBold";
+    }
+
     /// <summary>
     /// يُستدعى عند الضغط على زر تسجيل الدخول لإنشاء حساب المتجر الجديد.
     /// </summary>
@@ -167,6 +189,9 @@ public partial class RegisterPage : ContentPage
                 PasswordEntry.Text ?? string.Empty,
                 DeviceIdHelper.GetOrCreateDeviceId(),
                 PrivacyCheckBox.IsChecked);
+
+            // نحفظ عملة التعامل المختارة قبل الانتقال إلى الشاشة الرئيسية.
+            AppFeaturePreferences.CurrencyCode = _selectedCurrencyCode;
 
             // نوجّه المستخدم مباشرة إلى الشاشة الرئيسية (العملاء).
             await Shell.Current.GoToAsync("//ClientsPage");

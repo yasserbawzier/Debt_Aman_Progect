@@ -16,7 +16,7 @@ public partial class AddInvoiceControl : ContentView
     // ثوابت القيم الافتراضية والعملة (الريال اليمني).
     private const string DefaultQuantityText = "1";
     private const string DefaultPriceText = "0";
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
 
     // خدمة الفواتير من طبقة المنطق والعميل المختار حاليًا.
     private InvoiceService? _invoiceService;
@@ -73,6 +73,8 @@ public partial class AddInvoiceControl : ContentView
         HeroTitleLabel.Text = "فاتورة جديدة";
         HeroSubtitleLabel.Text = "حدد نوع الفاتورة وأدخل البيانات المطلوبة";
         AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        QuickAmountCurrencyLabel.Text = CurrencySuffix;
+        ItemPriceCurrencyLabel.Text = CurrencySuffix;
         SaveButtonLabel.Text = "حفظ";
         CustomerNameLabel.Text = customer.Name;
 
@@ -103,6 +105,8 @@ public partial class AddInvoiceControl : ContentView
         HeroTitleLabel.Text = "تعديل الفاتورة";
         HeroSubtitleLabel.Text = "عدّل بيانات أو أصناف الفاتورة ثم احفظ التعديلات";
         AccountNameFieldLabel.Text = AccountTypeLabels.NameField(customer.AccountType);
+        QuickAmountCurrencyLabel.Text = CurrencySuffix;
+        ItemPriceCurrencyLabel.Text = CurrencySuffix;
         SaveButtonLabel.Text = "حفظ التعديل";
         CustomerNameLabel.Text = customer.Name;
         NotesEntry.Text = existingInvoice.Notes ?? string.Empty;

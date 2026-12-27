@@ -94,6 +94,7 @@ public partial class AddEditCustomerControl : ContentView
         _accountType = customerToEdit?.AccountType ?? accountType;
         _isSaving = false;
         SaveButtonBorder.Opacity = 1;
+        CreditLimitCurrencyLabel.Text = CurrencyHelper.Symbol;
         ErrorLabel.Text = string.Empty;
         ErrorLabel.IsVisible = false;
 

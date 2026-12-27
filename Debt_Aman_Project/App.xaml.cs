@@ -29,6 +29,7 @@ public partial class App : Application
 
         // نثبّت التطبيق على الثيم الفاتح دائمًا لمنع انقلاب ألوان النصوص في الجوالات المفعّل فيها الوضع الليلي.
         UserAppTheme = AppTheme.Light;
+        AppFeaturePreferences.InitializeCurrency();
 
         // نحفظ مراجع الخدمات ونربط حدث إغلاق التطبيق عند اكتشاف جهاز غير مصرح به.
         _appStartupService = appStartupService;

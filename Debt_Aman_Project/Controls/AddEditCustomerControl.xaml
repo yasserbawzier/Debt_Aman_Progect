@@ -280,7 +280,8 @@
                                                        VerticalTextAlignment="Center"
                                                        Completed="OnCreditLimitEntryCompleted" />
 
-                                                <Label Grid.Column="1"
+                                                <Label x:Name="CreditLimitCurrencyLabel"
+                                                       Grid.Column="1"
                                                        Text="ر.ي"
                                                        FontFamily="CairoBold"
                                                        FontSize="13"

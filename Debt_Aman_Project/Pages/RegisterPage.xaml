@@ -173,6 +173,57 @@
                             </Border>
                         </VerticalStackLayout>
 
+                        <!-- اختيار عملة التطبيق (ريال يمني أو ريال سعودي) -->
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="عملة التعامل"
+                                   FontFamily="CairoBold"
+                                   FontSize="12"
+                                   TextColor="{StaticResource LightPrimary}" />
+                            <Border BackgroundColor="#F3F4F6"
+                                    Stroke="#E2E5EC"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 12"
+                                    Padding="4">
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                                    <Border x:Name="YerCurrencyButton"
+                                            Grid.Column="0"
+                                            BackgroundColor="{StaticResource BrandNavy}"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 9"
+                                            HeightRequest="40">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnYerCurrencyTapped" />
+                                        </Border.GestureRecognizers>
+                                        <Label x:Name="YerCurrencyLabel"
+                                               Text="ريال يمني (ر.ي)"
+                                               FontFamily="CairoBold"
+                                               FontSize="12.5"
+                                               TextColor="{StaticResource White}"
+                                               HorizontalOptions="Center"
+                                               VerticalOptions="Center" />
+                                    </Border>
+
+                                    <Border x:Name="SarCurrencyButton"
+                                            Grid.Column="1"
+                                            BackgroundColor="Transparent"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 9"
+                                            HeightRequest="40">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnSarCurrencyTapped" />
+                                        </Border.GestureRecognizers>
+                                        <Label x:Name="SarCurrencyLabel"
+                                               Text="ريال سعودي (ر.س)"
+                                               FontFamily="CairoSemiBold"
+                                               FontSize="12.5"
+                                               TextColor="{StaticResource LightOnSurfaceVariant}"
+                                               HorizontalOptions="Center"
+                                               VerticalOptions="Center" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </VerticalStackLayout>
+
                         <!-- الموافقة على سياسة الخصوصية وشروط الاستخدام (تُحفظ في جدول المتاجر مع تاريخ الموافقة) -->
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalOptions="Center" Margin="0,2,0,0">
                             <CheckBox x:Name="PrivacyCheckBox"

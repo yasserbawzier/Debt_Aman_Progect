@@ -39,6 +39,7 @@ public partial class SettingsPage : ContentPage
     private bool _isLoggingOut;
     private bool _isOpeningSupport;
     private bool _isOpeningPrivacy;
+    private bool _isSyncingSuppliersSwitch;
     private CancellationTokenSource? _allDebtsExportCts;
     private string? _lastAllDebtsPdfPath;
     private readonly List<GeneratedReportFile> _generatedAllDebtsFiles = new();
@@ -112,6 +113,8 @@ public partial class SettingsPage : ContentPage
             VersionLabel.Text = $"v{AppInfo.Current.VersionString}";
             LastBackupLabel.Text = BackupSyncPreferences.GetLastBackupDisplayDate();
             ApplySubscriptionSummaryToUi(subscriptionTask.Result);
+            SyncSuppliersSwitchAndUi(AppFeaturePreferences.IsSuppliersEnabled);
+            UpdateCurrencyButtonsStyle();
         }
         catch (Exception)
         {
@@ -415,6 +418,8 @@ public partial class SettingsPage : ContentPage
         HeaderControl.Load(PageTitle, PageSubtitle);
 
         LockResetIconPath.Data = IconGeometryHelper.GetGeometry("Icon_LockReset");
+        SuppliersToggleIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Ledger");
+        CurrencyIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Payments");
         SubscriptionIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CheckCircle");
         RefreshSubscriptionIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CloudSync");
         CloudSyncIconPath.Data = IconGeometryHelper.GetGeometry("Icon_CloudSync");
@@ -435,6 +440,8 @@ public partial class SettingsPage : ContentPage
         LogoutIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Logout");
         LogoutChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
         InfoIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Info");
+        WelcomeGuideIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Info");
+        WelcomeGuideChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
         SupportIconPath.Data = IconGeometryHelper.GetGeometry("Icon_SupportAgent");
         SupportChevronIconPath.Data = IconGeometryHelper.GetGeometry("Icon_ChevronLeft");
         PrivacyIconPath.Data = IconGeometryHelper.GetGeometry("Icon_Info");
@@ -473,6 +480,12 @@ public partial class SettingsPage : ContentPage
     {
         if (_isExportingAllDebtsPdf)
         {
+            return true;
+        }
+
+        if (WelcomeGuideOverlay.IsVisible)
+        {
+            WelcomeGuideOverlay.IsVisible = false;
             return true;
         }
 
@@ -710,8 +723,9 @@ public partial class SettingsPage : ContentPage
         {
             (_, string key, string defaultText, _) = GetTemplateConfig(_activeTemplate, _activeTemplateAccountType);
             Preferences.Default.Remove(key);
-            TemplateEditor.Text = defaultText;
-            TemplatePreviewLabel.Text = defaultText;
+            string formattedDefault = CurrencyHelper.ApplyActiveSymbol(defaultText);
+            TemplateEditor.Text = formattedDefault;
+            TemplatePreviewLabel.Text = formattedDefault;
             await DisplayAlertAsync("تمت الاستعادة", "تمت استعادة نص القالب الافتراضي.", "حسناً");
         }, nameof(OnResetTemplateTapped), this, "تعذّر استعادة القالب الافتراضي.");
     }
@@ -1286,11 +1300,16 @@ public partial class SettingsPage : ContentPage
 
     private async Task<AllDebtsReportData> BuildAllDebtsReportDataAsync()
     {
+        bool suppliersEnabled = AppFeaturePreferences.IsSuppliersEnabled;
         Store? store = await Task.Run(() => _storeService.GetStoreAsync());
         List<Customer> debtors = await Task.Run(() => _customerService.GetAllDebtorsForReportAsync(CustomerAccountType.Customer));
         List<Customer> creditors = await Task.Run(() => _customerService.GetAllCreditorsForReportAsync(CustomerAccountType.Customer));
-        List<Customer> supplierCreditors = await Task.Run(() => _customerService.GetAllDebtorsForReportAsync(CustomerAccountType.Supplier));
-        List<Customer> supplierDebtors = await Task.Run(() => _customerService.GetAllCreditorsForReportAsync(CustomerAccountType.Supplier));
+        List<Customer> supplierCreditors = suppliersEnabled
+            ? await Task.Run(() => _customerService.GetAllDebtorsForReportAsync(CustomerAccountType.Supplier))
+            : [];
+        List<Customer> supplierDebtors = suppliersEnabled
+            ? await Task.Run(() => _customerService.GetAllCreditorsForReportAsync(CustomerAccountType.Supplier))
+            : [];
         byte[]? logoBytes = await TryLoadPackageAssetBytesAsync("app_logo_pdf.png");
 
         return new AllDebtsReportData
@@ -1429,6 +1448,107 @@ public partial class SettingsPage : ContentPage
     /// <summary>
     /// يفتح صفحة سياسة الخصوصية وشروط الاستخدام الرسمية في المتصفح.
     /// </summary>
+    private void SyncSuppliersSwitchAndUi(bool isEnabled)
+    {
+        _isSyncingSuppliersSwitch = true;
+        try
+        {
+            SuppliersFeatureSwitch.IsToggled = isEnabled;
+        }
+        finally
+        {
+            _isSyncingSuppliersSwitch = false;
+        }
+
+        ApplySuppliersFeatureUi(isEnabled);
+    }
+
+    private void ApplySuppliersFeatureUi(bool isEnabled)
+    {
+        TemplateAccountTypeSwitchBorder.IsVisible = isEnabled;
+        AllDebtsReportSubtitleLabel.Text = isEnabled
+            ? "تقرير جاهز للطباعة بأرصدة العملاء والموردين"
+            : "تقرير جاهز للطباعة بأرصدة جميع العملاء";
+
+        if (!isEnabled && _activeTemplateAccountType == CustomerAccountType.Supplier)
+        {
+            SelectTemplateAccountType(CustomerAccountType.Customer);
+        }
+    }
+
+    private async void OnSuppliersFeatureToggled(object? sender, ToggledEventArgs e)
+    {
+        if (_isSyncingSuppliersSwitch)
+        {
+            return;
+        }
+
+        AppFeaturePreferences.IsSuppliersEnabled = e.Value;
+        ApplySuppliersFeatureUi(e.Value);
+        ClearGeneratedAllDebtsFiles();
+
+        if (!e.Value)
+        {
+            await SafeUiHelper.RunSafeAsync(async () =>
+            {
+                int suppliersCount = await Task.Run(() => _customerService.GetActiveCountAsync(CustomerAccountType.Supplier));
+                if (suppliersCount > 0)
+                {
+                    await DisplayAlertAsync(
+                        "تم إخفاء قسم الموردين",
+                        "تم إخفاء قسم الموردين للتبسيط. بيانات الموردين المسجّلة محفوظة بأمان ولن تُحذف، ويمكنك إظهارها مجدداً في أي وقت.",
+                        "حسناً");
+                }
+            }, nameof(OnSuppliersFeatureToggled));
+        }
+    }
+
+    private void OnSettingsYerCurrencyTapped(object? sender, TappedEventArgs e)
+        => ChangeAppCurrency(CurrencyHelper.YemeniRialCode);
+
+    private void OnSettingsSarCurrencyTapped(object? sender, TappedEventArgs e)
+        => ChangeAppCurrency(CurrencyHelper.SaudiRiyalCode);
+
+    private void ChangeAppCurrency(string currencyCode)
+    {
+        if (string.Equals(AppFeaturePreferences.CurrencyCode, currencyCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        AppFeaturePreferences.CurrencyCode = currencyCode;
+        UpdateCurrencyButtonsStyle();
+        ClearGeneratedAllDebtsFiles();
+        SelectTemplateTab(_activeTemplate);
+    }
+
+    private void UpdateCurrencyButtonsStyle()
+    {
+        bool isSar = CurrencyHelper.IsSaudiRiyal;
+        Color activeBg = GetColorResource("BrandNavy");
+        Color inactiveFg = GetColorResource("LightOnSurfaceVariant");
+
+        SettingsYerButton.BackgroundColor = isSar ? Colors.Transparent : activeBg;
+        SettingsYerLabel.TextColor = isSar ? inactiveFg : Colors.White;
+        SettingsYerLabel.FontFamily = isSar ? "CairoSemiBold" : "CairoBold";
+
+        SettingsSarButton.BackgroundColor = isSar ? activeBg : Colors.Transparent;
+        SettingsSarLabel.TextColor = isSar ? Colors.White : inactiveFg;
+        SettingsSarLabel.FontFamily = isSar ? "CairoBold" : "CairoSemiBold";
+    }
+
+    private void OnOpenWelcomeGuideTapped(object? sender, TappedEventArgs e)
+    {
+        WelcomeGuideOverlay.ResetToFirstStep();
+        WelcomeGuideOverlay.IsVisible = true;
+    }
+
+    private void OnWelcomeGuideCompleted(object? sender, EventArgs e)
+    {
+        AppFeaturePreferences.HasSeenWelcomeGuide = true;
+        WelcomeGuideOverlay.IsVisible = false;
+    }
+
     private async void OnPrivacyPolicyTapped(object? sender, TappedEventArgs e)
     {
         if (_isOpeningPrivacy)

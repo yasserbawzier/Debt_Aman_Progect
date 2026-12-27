@@ -1,4 +1,5 @@
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 
 namespace Debt_Aman_Project.Controls;
 
@@ -9,7 +10,7 @@ namespace Debt_Aman_Project.Controls;
 public partial class TransactionCardControl : ContentView
 {
     // ثوابت العملة والنصوص المعتمدة.
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
     private const string PaidStatusText = "مدفوع";
     private const string PartialStatusText = "مسدد جزئياً";
     private const string UnpaidStatusText = "لم يسدد";

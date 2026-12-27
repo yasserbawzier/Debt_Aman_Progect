@@ -158,8 +158,8 @@ public class PaymentBondService
 
         bool isSupplier = AccountTypeLabels.IsSupplier(transaction.AccountType);
         string actionText = isSupplier
-            ? $"تم تسديد مبلغ {transaction.Amount:N0} ر.ي لحسابكم بموجب سند رقم #RC-{transaction.Number}"
-            : $"تم استلام مبلغ {transaction.Amount:N0} ر.ي بموجب سند قبض رقم #RC-{transaction.Number}";
+            ? $"تم تسديد مبلغ {transaction.Amount:N0} {CurrencyHelper.Symbol} لحسابكم بموجب سند رقم #RC-{transaction.Number}"
+            : $"تم استلام مبلغ {transaction.Amount:N0} {CurrencyHelper.Symbol} بموجب سند قبض رقم #RC-{transaction.Number}";
 
         return $"مرحباً {transaction.CustomerName}، معك متجر {safeStoreName}. {actionText} بتاريخ {dateText}{notesPart}. شكراً لتعاملكم معنا.";
     }

@@ -18,7 +18,7 @@ namespace Debt_Aman_Project.Pages;
 /// </summary>
 public partial class CustomerStatementPage : ContentPage
 {
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
     private const string YemenCountryCode = "967";
     private const int YemenLocalPhoneLength = 9;
 

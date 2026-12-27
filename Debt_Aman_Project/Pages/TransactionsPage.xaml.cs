@@ -35,6 +35,8 @@ public partial class TransactionsPage : ContentPage
 
     // حالة التصفح والبحث والفلترة الحالية.
     private CustomerAccountType? _currentAccountTypeFilter;
+    private bool _wasSuppliersEnabled;
+    private string _lastRenderedCurrencyCode = CurrencyHelper.CurrentCode;
     private int _currentPage = PagingConstants.FirstPageNumber;
     private string _currentSearchQuery = string.Empty;
     private bool _isLoading;
@@ -114,6 +116,8 @@ public partial class TransactionsPage : ContentPage
                 _isDatabaseReady = true;
             }
 
+            ApplySuppliersFeatureVisibility();
+
             int version = ++_reloadVersion;
             string searchQuery = _currentSearchQuery;
             CustomerAccountType? accountTypeFilter = _currentAccountTypeFilter;
@@ -188,6 +192,12 @@ public partial class TransactionsPage : ContentPage
         _currentPage = PagingConstants.FirstPageNumber + 1;
         _hasMoreItems = firstBatch.Count == PagingConstants.DefaultPageSize;
 
+        if (!string.Equals(_lastRenderedCurrencyCode, CurrencyHelper.CurrentCode, StringComparison.Ordinal))
+        {
+            _lastRenderedCurrencyCode = CurrencyHelper.CurrentCode;
+            _displayedTransactions.Clear();
+        }
+
         if (firstBatch.Count == 0)
         {
             if (_displayedTransactions.Count > 0)
@@ -241,6 +251,26 @@ public partial class TransactionsPage : ContentPage
             PageNumber = pageNumber,
             PageSize = PagingConstants.DefaultPageSize
         };
+    }
+
+    private void ApplySuppliersFeatureVisibility()
+    {
+        bool suppliersEnabled = AppFeaturePreferences.IsSuppliersEnabled;
+        AccountTypeFilterBorder.IsVisible = suppliersEnabled;
+
+        if (!suppliersEnabled)
+        {
+            _currentAccountTypeFilter = CustomerAccountType.Customer;
+            _wasSuppliersEnabled = false;
+            return;
+        }
+
+        if (!_wasSuppliersEnabled)
+        {
+            _currentAccountTypeFilter = null;
+            _wasSuppliersEnabled = true;
+            UpdateAccountTypeFilterStyle();
+        }
     }
 
     private async void OnAllAccountsFilterTapped(object? sender, TappedEventArgs e)
@@ -703,7 +733,7 @@ public partial class TransactionsPage : ContentPage
         {
             bool confirmed = await DisplayAlertAsync(
                 "تأكيد الحذف",
-                $"هل أنت متأكد من حذف الفاتورة #INV-{invoice.Number} بقيمة {invoice.Amount:N0} ر.ي؟",
+                $"هل أنت متأكد من حذف الفاتورة #INV-{invoice.Number} بقيمة {invoice.Amount:N0} {CurrencyHelper.Symbol}؟",
                 "حذف",
                 "إلغاء");
 
@@ -815,7 +845,7 @@ public partial class TransactionsPage : ContentPage
         {
             bool confirmed = await DisplayAlertAsync(
                 "تأكيد الحذف",
-                $"هل أنت متأكد من حذف {AccountTypeLabels.BondDefinite(bond.AccountType)} #RC-{bond.Number} بقيمة {bond.Amount:N0} ر.ي؟",
+                $"هل أنت متأكد من حذف {AccountTypeLabels.BondDefinite(bond.AccountType)} #RC-{bond.Number} بقيمة {bond.Amount:N0} {CurrencyHelper.Symbol}؟",
                 "حذف",
                 "إلغاء");
 

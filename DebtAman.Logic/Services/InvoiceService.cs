@@ -92,9 +92,9 @@ public class InvoiceService
         decimal exceededBy = projectedBalance - customer.CreditLimit;
         string accountRole = AccountTypeLabels.ForRole(customer.AccountType);
         return $"ستتجاوز هذه الفاتورة سقف الدين المسموح {accountRole} «{customer.Name}».\n\n" +
-               $"• سقف الدين: {customer.CreditLimit:N0} ر.ي\n" +
-               $"• الرصيد بعد الفاتورة: {projectedBalance:N0} ر.ي\n" +
-               $"• مقدار التجاوز: {exceededBy:N0} ر.ي\n\n" +
+               $"• سقف الدين: {customer.CreditLimit:N0} {CurrencyHelper.Symbol}\n" +
+               $"• الرصيد بعد الفاتورة: {projectedBalance:N0} {CurrencyHelper.Symbol}\n" +
+               $"• مقدار التجاوز: {exceededBy:N0} {CurrencyHelper.Symbol}\n\n" +
                "هل تريد المتابعة وحفظ الفاتورة رغم التجاوز؟";
     }
 
@@ -310,7 +310,7 @@ public class InvoiceService
         {
             $"مرحباً {transaction.CustomerName}، معك متجر {safeStoreName}.",
             $"فاتورة رقم #INV-{transaction.Number} بتاريخ {dateText}",
-            $"الإجمالي: {transaction.Amount:N0} ر.ي | المدفوع: {transaction.SettledAmount:N0} ر.ي | المتبقي: {remaining:N0} ر.ي"
+            $"الإجمالي: {transaction.Amount:N0} {CurrencyHelper.Symbol} | المدفوع: {transaction.SettledAmount:N0} {CurrencyHelper.Symbol} | المتبقي: {remaining:N0} {CurrencyHelper.Symbol}"
         };
 
         if (items is { Count: > 0 })

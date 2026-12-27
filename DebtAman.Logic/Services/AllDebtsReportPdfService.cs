@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using DebtAman.Data.Models;
+using DebtAman.Logic.Helpers;
 using DebtAman.Logic.Models;
 
 namespace DebtAman.Logic.Services;
@@ -11,7 +12,7 @@ namespace DebtAman.Logic.Services;
 /// </summary>
 public class AllDebtsReportPdfService
 {
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
 
     // بيانات التطبيق والباركود المتجهي الموحّدة في رأس كل صفحة.
     private const string AppWebsiteUrl = "https://debtaman.com/";

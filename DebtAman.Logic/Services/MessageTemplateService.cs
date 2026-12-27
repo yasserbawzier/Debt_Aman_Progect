@@ -191,8 +191,8 @@ public class MessageTemplateService
         string safeStore = GetSafeStoreName(storeName);
         string dateText = ExtractDateOnly(bond.IssueDate);
 
-        // نستبدل جميع المتغيرات المدعومة بقيم السند الفعلية.
-        string message = template
+        // نستبدل جميع المتغيرات المدعومة بقيم السند الفعلية ونطبّق رمز العملة النشطة.
+        string message = CurrencyHelper.ApplyActiveSymbol(template)
             .Replace("{اسم_العميل}", bond.CustomerName)
             .Replace("{اسم_المورد}", bond.CustomerName)
             .Replace("{رقم_السند}", $"#RC-{bond.Number}")
@@ -256,9 +256,9 @@ public class MessageTemplateService
             BuildItemsSection(items),
             string.Empty,
             "الملخص المالي:",
-            $"• الإجمالي: {invoice.Amount:N0} ر.ي",
-            $"• المدفوع: {invoice.SettledAmount:N0} ر.ي",
-            $"• المتبقي: {remaining:N0} ر.ي"
+            $"• الإجمالي: {invoice.Amount:N0} {CurrencyHelper.Symbol}",
+            $"• المدفوع: {invoice.SettledAmount:N0} {CurrencyHelper.Symbol}",
+            $"• المتبقي: {remaining:N0} {CurrencyHelper.Symbol}"
         };
 
         return string.Join(Environment.NewLine, lines);
@@ -277,7 +277,7 @@ public class MessageTemplateService
         string template = isUsingDefault
             ? (AccountTypeLabels.IsSupplier(invoice.AccountType) ? DefaultSupplierInvoiceTemplate : DefaultInvoiceTemplate)
             : customTemplate!.Trim();
-        string message = template
+        string message = CurrencyHelper.ApplyActiveSymbol(template)
             .Replace("{اسم_العميل}", invoice.CustomerName)
             .Replace("{اسم_المورد}", invoice.CustomerName)
             .Replace("{رقم_الفاتورة}", $"#INV-{invoice.Number}")
@@ -309,8 +309,8 @@ public class MessageTemplateService
         string balanceStatus = GetBalanceStatusPhrase(customer.Balance, customer.AccountType);
         decimal displayAmount = Math.Abs(customer.Balance);
 
-        // نستبدل جميع المتغيرات المدعومة بقيم الحساب الفعلية.
-        return template
+        // نستبدل جميع المتغيرات المدعومة بقيم الحساب الفعلية ونطبّق رمز العملة النشطة.
+        return CurrencyHelper.ApplyActiveSymbol(template)
             .Replace("{اسم_العميل}", customer.Name)
             .Replace("{اسم_المورد}", customer.Name)
             .Replace("{الرصيد}", $"{displayAmount:N0}")
@@ -333,7 +333,7 @@ public class MessageTemplateService
             : $"{data.PeriodFromText} إلى {data.PeriodToText}";
         string balanceStatus = GetBalanceStatusPhrase(data.NetBalance, data.AccountType);
         decimal absBalance = Math.Abs(data.NetBalance);
-        string result = template
+        string result = CurrencyHelper.ApplyActiveSymbol(template)
             .Replace("{اسم_العميل}", data.CustomerName)
             .Replace("{اسم_المورد}", data.CustomerName)
             .Replace("{الفترة}", periodText)
@@ -370,7 +370,7 @@ public class MessageTemplateService
 
             if (item.Type == TransactionType.Invoice)
             {
-                string line = $"• فاتورة #INV-{item.Number} ({dateText}): {item.Amount:N0} ر.ي";
+                string line = $"• فاتورة #INV-{item.Number} ({dateText}): {item.Amount:N0} {CurrencyHelper.Symbol}";
                 if (isUnpaidOnly && item.SettledAmount > 0m)
                 {
                     decimal remaining = Math.Max(0m, item.Amount - item.SettledAmount);
@@ -381,7 +381,7 @@ public class MessageTemplateService
             }
             else
             {
-                lines.Add($"• سند #RC-{item.Number} ({dateText}): {item.Amount:N0} ر.ي");
+                lines.Add($"• سند #RC-{item.Number} ({dateText}): {item.Amount:N0} {CurrencyHelper.Symbol}");
             }
         }
 

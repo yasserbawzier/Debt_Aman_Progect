@@ -11,7 +11,7 @@ namespace Debt_Aman_Project.Controls;
 public partial class InvoiceDetailsControl : ContentView
 {
     // ثوابت النصوص والعملة (الريال اليمني).
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
     private const string QuickSubtitle = "فاتورة سريعة";
     private const string DetailedSalesSubtitle = "فاتورة مبيعات تفصيلية";
     private const string DetailedPurchasesSubtitle = "فاتورة مشتريات تفصيلية";

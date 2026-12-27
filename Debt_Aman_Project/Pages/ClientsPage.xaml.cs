@@ -45,12 +45,14 @@ public partial class ClientsPage : ContentPage
     private int _reloadVersion;
     private bool _isDeleting;
     private bool _isOpeningStatement;
+    private string _lastRenderedCurrencyCode = CurrencyHelper.CurrentCode;
 
     // مراجع النوافذ المنبثقة المُنشأة عند الحاجة فقط (Lazy) لتخفيف شجرة الواجهة وتسريع التنقل.
     private CustomerDetailsControl? _customerDetailsOverlay;
     private AddEditCustomerControl? _addEditCustomerOverlay;
     private AddInvoiceControl? _addInvoiceOverlay;
     private AddPaymentBondControl? _addPaymentBondOverlay;
+    private WelcomeGuideControl? _welcomeGuideOverlay;
 
     /// <summary>
     /// يهيئ صفحة العملاء ويستقبل خدمات طبقة المنطق عبر Dependency Injection.
@@ -125,6 +127,8 @@ public partial class ClientsPage : ContentPage
                 _isDatabaseReady = true;
             }
 
+            ApplySuppliersFeatureVisibility();
+
             // نجلب عدد العملاء والدفعة الأولى بالتوازي على خيط خلفي لعدم تعطيل خيط الواجهة.
             int version = ++_reloadVersion;
             CustomerListFilter filter = _currentFilter;
@@ -143,6 +147,7 @@ public partial class ClientsPage : ContentPage
 
             UpdateHeaderCountText(accountType, countTask.Result);
             ApplyFirstBatchSmart(batchTask.Result);
+            ShowWelcomeGuideIfFirstTime();
         }
         catch (Exception)
         {
@@ -193,12 +198,22 @@ public partial class ClientsPage : ContentPage
         await SwitchAccountTypeAsync(CustomerAccountType.Supplier);
     }
 
-    private async Task SwitchAccountTypeAsync(CustomerAccountType accountType)
+    private void ApplySuppliersFeatureVisibility()
     {
-        _currentAccountType = accountType;
-        _currentSearchQuery = string.Empty;
-        _currentFilter = CustomerListFilter.All;
+        bool suppliersEnabled = AppFeaturePreferences.IsSuppliersEnabled;
+        AccountTypeSegmentBorder.IsVisible = suppliersEnabled;
 
+        if (!suppliersEnabled && _currentAccountType == CustomerAccountType.Supplier)
+        {
+            _currentAccountType = CustomerAccountType.Customer;
+            _currentSearchQuery = string.Empty;
+            _currentFilter = CustomerListFilter.All;
+            ApplyAccountTypeVisuals(CustomerAccountType.Customer);
+        }
+    }
+
+    private void ApplyAccountTypeVisuals(CustomerAccountType accountType)
+    {
         bool isSupplier = accountType == CustomerAccountType.Supplier;
         Color activeBg = GetColorResource("BrandNavy");
         Color activeText = Colors.White;
@@ -218,6 +233,45 @@ public partial class ClientsPage : ContentPage
         EmptySubtitleLabel.Text = isSupplier ? "اضغط على زر الإضافة بالأسفل لتسجيل أول مورد" : "اضغط على زر الإضافة بالأسفل لتسجيل أول عميل";
 
         UpdateFilterChipsStyle();
+    }
+
+    private void ShowWelcomeGuideIfFirstTime()
+    {
+        if (AppFeaturePreferences.HasSeenWelcomeGuide)
+        {
+            return;
+        }
+
+        if (_welcomeGuideOverlay is null)
+        {
+            _welcomeGuideOverlay = new WelcomeGuideControl { IsVisible = false };
+            _welcomeGuideOverlay.Completed += OnWelcomeGuideCompleted;
+            OverlaysHost.Children.Add(_welcomeGuideOverlay);
+        }
+
+        if (!_welcomeGuideOverlay.IsVisible)
+        {
+            _welcomeGuideOverlay.ResetToFirstStep();
+            _welcomeGuideOverlay.IsVisible = true;
+        }
+    }
+
+    private void OnWelcomeGuideCompleted(object? sender, EventArgs e)
+    {
+        AppFeaturePreferences.HasSeenWelcomeGuide = true;
+        if (_welcomeGuideOverlay is not null)
+        {
+            _welcomeGuideOverlay.IsVisible = false;
+        }
+    }
+
+    private async Task SwitchAccountTypeAsync(CustomerAccountType accountType)
+    {
+        _currentAccountType = accountType;
+        _currentSearchQuery = string.Empty;
+        _currentFilter = CustomerListFilter.All;
+
+        ApplyAccountTypeVisuals(accountType);
         await SafeUiHelper.RunSafeAsync(async () =>
         {
             await RefreshHeaderCountAsync();
@@ -261,6 +315,12 @@ public partial class ClientsPage : ContentPage
     {
         _currentPage = PagingConstants.FirstPageNumber + 1;
         _hasMoreItems = firstBatch.Count == PagingConstants.DefaultPageSize;
+
+        if (!string.Equals(_lastRenderedCurrencyCode, CurrencyHelper.CurrentCode, StringComparison.Ordinal))
+        {
+            _lastRenderedCurrencyCode = CurrencyHelper.CurrentCode;
+            _displayedCustomers.Clear();
+        }
 
         if (firstBatch.Count == 0)
         {
@@ -790,6 +850,13 @@ public partial class ClientsPage : ContentPage
     /// </summary>
     protected override bool OnBackButtonPressed()
     {
+        if (_welcomeGuideOverlay is { IsVisible: true })
+        {
+            AppFeaturePreferences.HasSeenWelcomeGuide = true;
+            _welcomeGuideOverlay.IsVisible = false;
+            return true;
+        }
+
         if (_addInvoiceOverlay is { IsVisible: true })
         {
             _addInvoiceOverlay.IsVisible = false;

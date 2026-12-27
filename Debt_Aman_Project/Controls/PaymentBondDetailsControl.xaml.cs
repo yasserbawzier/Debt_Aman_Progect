@@ -11,7 +11,7 @@ namespace Debt_Aman_Project.Controls;
 public partial class PaymentBondDetailsControl : ContentView
 {
     // ثوابت النصوص والعملة (الريال اليمني).
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
     private const string NoPhoneText = "بدون رقم هاتف";
     private const string NoNotesText = "لا توجد ملاحظات";
 

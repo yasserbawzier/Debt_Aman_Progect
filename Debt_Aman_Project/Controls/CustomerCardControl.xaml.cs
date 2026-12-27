@@ -10,7 +10,7 @@ namespace Debt_Aman_Project.Controls;
 public partial class CustomerCardControl : ContentView
 {
     // نصوص العملة والبدائل في بطاقة الحساب.
-    private const string CurrencySuffix = "ر.ي";
+    private static string CurrencySuffix => CurrencyHelper.Symbol;
     private const string NoPhonePlaceholder = "بدون رقم هاتف";
 
     // العميل المعروض حاليًا داخل هذه البطاقة.

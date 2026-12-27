@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Debt_Aman_Project.Controls.WelcomeGuideControl"
+             FlowDirection="RightToLeft">
+
+    <!-- خلفية داكنة شبه شفافة للشرح الترحيبي السريع -->
+    <Grid BackgroundColor="#99000000" Padding="20">
+        <Border BackgroundColor="{StaticResource LightSurfaceLowest}"
+                Stroke="{StaticResource LightOutlineVariant}"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 24"
+                Padding="20,18,20,20"
+                VerticalOptions="Center"
+                HorizontalOptions="Fill"
+                MaximumWidthRequest="430">
+
+            <VerticalStackLayout Spacing="16">
+
+                <!-- الشريط العلوي: رقم الخطوة وزر التخطي -->
+                <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                    <Border Grid.Column="0"
+                            BackgroundColor="{StaticResource LightSurfaceContainer}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 10"
+                            Padding="10,4"
+                            HorizontalOptions="Start">
+                        <Label x:Name="StepCounterLabel"
+                               Text="1 من 3"
+                               FontFamily="CairoBold"
+                               FontSize="12"
+                               TextColor="{StaticResource LightOnSurfaceVariant}" />
+                    </Border>
+
+                    <Border Grid.Column="1"
+                            BackgroundColor="Transparent"
+                            StrokeThickness="0"
+                            Padding="8,4">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnSkipTapped" />
+                        </Border.GestureRecognizers>
+                        <Label Text="تخطي"
+                               FontFamily="CairoBold"
+                               FontSize="13"
+                               TextColor="{StaticResource LightOnSurfaceVariant}" />
+                    </Border>
+                </Grid>
+
+                <!-- الأيقونة المركزية داخل دائرة ملوّنة -->
+                <Border x:Name="StepIconContainer"
+                        WidthRequest="76"
+                        HeightRequest="76"
+                        StrokeShape="RoundRectangle 24"
+                        StrokeThickness="0"
+                        BackgroundColor="{StaticResource SuccessGreenContainer}"
+                        HorizontalOptions="Center"
+                        Padding="18">
+                    <Path x:Name="StepIconPath"
+                          WidthRequest="36"
+                          HeightRequest="36"
+                          Fill="{StaticResource SuccessGreenOnContainer}"
+                          Aspect="Uniform"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Center" />
+                </Border>
+
+                <!-- عنوان ووصف الخطوة -->
+                <VerticalStackLayout Spacing="8">
+                    <Label x:Name="StepTitleLabel"
+                           Text="دفتر ديونك في جيبك"
+                           FontFamily="CairoBold"
+                           FontSize="19"
+                           TextColor="{StaticResource LightPrimary}"
+                           HorizontalTextAlignment="Center" />
+
+                    <Label x:Name="StepDescriptionLabel"
+                           Text="أضف عملاءك وفواتيرك وسندات القبض في ثوانٍ، وحدّد سقف الدين لكل عميل ليبقى كل شيء واضحاً أمامك."
+                           FontFamily="CairoRegular"
+                           FontSize="13.5"
+                           LineHeight="1.55"
+                           TextColor="{StaticResource LightOnSurfaceVariant}"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+
+                <!-- نقاط التقدّم الثلاث -->
+                <HorizontalStackLayout Spacing="8" HorizontalOptions="Center" Margin="0,4,0,2">
+                    <Border x:Name="Dot0" WidthRequest="24" HeightRequest="8" StrokeThickness="0" StrokeShape="RoundRectangle 4" BackgroundColor="{StaticResource BrandNavy}" />
+                    <Border x:Name="Dot1" WidthRequest="8" HeightRequest="8" StrokeThickness="0" StrokeShape="RoundRectangle 4" BackgroundColor="{StaticResource LightOutlineVariant}" />
+                    <Border x:Name="Dot2" WidthRequest="8" HeightRequest="8" StrokeThickness="0" StrokeShape="RoundRectangle 4" BackgroundColor="{StaticResource LightOutlineVariant}" />
+                </HorizontalStackLayout>
+
+                <!-- أزرار التنقل: التالي / ابدأ الآن + السابق -->
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,4,0,0">
+                    <Border x:Name="PreviousButton"
+                            Grid.Column="0"
+                            IsVisible="False"
+                            BackgroundColor="{StaticResource LightSurfaceContainer}"
+                            Stroke="{StaticResource LightOutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            HeightRequest="46"
+                            Padding="18,0">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnPreviousTapped" />
+                        </Border.GestureRecognizers>
+                        <Label Text="السابق"
+                               FontFamily="CairoBold"
+                               FontSize="14"
+                               TextColor="{StaticResource LightOnSurface}"
+                               VerticalOptions="Center"
+                               HorizontalOptions="Center" />
+                    </Border>
+
+                    <Border x:Name="NextButton"
+                            Grid.Column="1"
+                            BackgroundColor="{StaticResource BrandNavy}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 14"
+                            HeightRequest="46">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnNextTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="NextButtonLabel"
+                               Text="التالي"
+                               FontFamily="CairoBold"
+                               FontSize="14.5"
+                               TextColor="{StaticResource White}"
+                               VerticalOptions="Center"
+                               HorizontalOptions="Center" />
+                    </Border>
+                </Grid>
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentView>
